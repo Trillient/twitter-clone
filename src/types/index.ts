@@ -17,6 +17,7 @@ export interface Post {
   likes: number;
   likedBy: string[];
   replies: Post[];
+  replyCount?: number;
   parentId?: string;
   cryptoVerified: boolean;
 }
@@ -45,3 +46,20 @@ export interface PollAnswer {
   userNetWorth: number;
 }
 
+export interface Message {
+  id: string;
+  senderId: string;
+  receiverId: string;
+  content: string;
+  createdAt: Date;
+  read: boolean;
+  sender: User;
+}
+
+export interface Conversation {
+  userId: string;
+  user: User;
+  lastMessage: string;
+  lastMessageTime: Date;
+  unreadCount: number;
+}

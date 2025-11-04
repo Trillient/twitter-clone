@@ -54,17 +54,146 @@ router.post('/', async (req, res) => {
   }
 });
 
+// Check username availability
+router.get('/check-username/:username', async (req, res) => {
+  try {
+    const { username } = req.params;
+    const [rows] = await pool.execute(
+      'SELECT id FROM users WHERE username = ?',
+      [username]
+    );
+    res.json({ available: (rows as any[]).length === 0 });
+  } catch (error) {
+    console.error('Error checking username:', error);
+    res.status(500).json({ error: 'Failed to check username' });
+  }
+});
+
+// Get user's posts
+router.get('/:id/posts', async (req, res) => {
+  try {
+    const [rows] = await pool.execute(`
+      SELECT 
+        p.*,
+        u.username,
+        u.display_name,
+        u.avatar,
+        u.net_worth,
+        u.crypto_verified,
+        u.btc_address,
+        COUNT(DISTINCT pl.user_id) as likes,
+        GROUP_CONCAT(DISTINCT pl.user_id) as liked_by
+      FROM posts p
+      JOIN users u ON p.user_id = u.id
+      LEFT JOIN post_likes pl ON p.id = pl.post_id
+      WHERE p.user_id = ? AND p.parent_id IS NULL
+      GROUP BY p.id
+      ORDER BY p.created_at DESC
+    `, [req.params.id]);
+    
+    const posts = (rows as any[]).map(post => ({
+      id: post.id,
+      userId: post.user_id,
+      user: {
+        id: post.user_id,
+        username: post.username,
+        displayName: post.display_name,
+        avatar: post.avatar,
+        netWorth: parseFloat(post.net_worth),
+        cryptoVerified: Boolean(post.crypto_verified),
+        btcAddress: post.btc_address,
+      },
+      content: post.content,
+      createdAt: post.created_at,
+      likes: post.likes || 0,
+      likedBy: post.liked_by ? post.liked_by.split(',') : [],
+      replies: [],
+      cryptoVerified: Boolean(post.crypto_verified),
+    }));
+    
+    res.json(posts);
+  } catch (error) {
+    console.error('Error fetching user posts:', error);
+    res.status(500).json({ error: 'Failed to fetch user posts' });
+  }
+});
+
 // Update user
 router.put('/:id', async (req, res) => {
   try {
-    const { displayName, netWorth, cryptoVerified, btcAddress } = req.body;
+    const { displayName, username, netWorth, cryptoVerified, btcAddress } = req.body;
+    
+    // If username is being changed, check availability
+    if (username) {
+      const [existing] = await pool.execute(
+        'SELECT id FROM users WHERE username = ? AND id != ?',
+        [username, req.params.id]
+      );
+      
+      if ((existing as any[]).length > 0) {
+        return res.status(409).json({ error: 'Username already exists' });
+      }
+    }
+    
+    const updates: string[] = [];
+    const values: any[] = [];
+    
+    if (displayName !== undefined) {
+      updates.push('display_name = ?');
+      values.push(displayName);
+    }
+    if (username !== undefined) {
+      updates.push('username = ?');
+      values.push(username);
+    }
+    if (netWorth !== undefined) {
+      updates.push('net_worth = ?');
+      values.push(netWorth);
+    }
+    if (cryptoVerified !== undefined) {
+      updates.push('crypto_verified = ?');
+      values.push(cryptoVerified);
+    }
+    if (btcAddress !== undefined) {
+      updates.push('btc_address = ?');
+      values.push(btcAddress);
+    }
+    
+    if (updates.length === 0) {
+      return res.json({ success: true });
+    }
+    
+    values.push(req.params.id);
+    
     await pool.execute(
-      'UPDATE users SET display_name = ?, net_worth = ?, crypto_verified = ?, btc_address = ? WHERE id = ?',
-      [displayName, netWorth, cryptoVerified, btcAddress, req.params.id]
+      `UPDATE users SET ${updates.join(', ')} WHERE id = ?`,
+      values
     );
-    res.json({ success: true });
-  } catch (error) {
+    
+    // Get updated user
+    const [userRows] = await pool.execute(
+      'SELECT id, username, display_name, avatar, net_worth, crypto_verified, btc_address FROM users WHERE id = ?',
+      [req.params.id]
+    );
+    
+    const user = (userRows as any[])[0];
+    res.json({
+      success: true,
+      user: {
+        id: user.id,
+        username: user.username,
+        displayName: user.display_name,
+        avatar: user.avatar,
+        netWorth: parseFloat(user.net_worth),
+        cryptoVerified: Boolean(user.crypto_verified),
+        btcAddress: user.btc_address,
+      },
+    });
+  } catch (error: any) {
     console.error('Error updating user:', error);
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ error: 'Username already exists' });
+    }
     res.status(500).json({ error: 'Failed to update user' });
   }
 });

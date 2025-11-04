@@ -13,9 +13,11 @@ import { useAuth } from '../contexts/AuthContext';
 interface PostCardProps {
   post: Post;
   onLike: (postId: string) => void;
+  onPress?: (postId: string) => void;
+  onUserPress?: (userId: string) => void;
 }
 
-export default function PostCard({ post, onLike }: PostCardProps) {
+export default function PostCard({ post, onLike, onPress, onUserPress }: PostCardProps) {
   const { theme } = useTheme();
   const { user } = useAuth();
   const isLiked = user ? post.likedBy.includes(user.id) : false;
@@ -43,7 +45,12 @@ export default function PostCard({ post, onLike }: PostCardProps) {
   };
 
   return (
-    <View style={[styles.container, { borderBottomColor: theme.colors.border }]}>
+    <TouchableOpacity 
+      style={[styles.container, { borderBottomColor: theme.colors.border }]}
+      onPress={() => onPress?.(post.id)}
+      activeOpacity={0.7}
+      disabled={!onPress}
+    >
       <View style={styles.header}>
         <View style={[styles.avatar, { backgroundColor: theme.colors.primary }]}>
           <Text style={styles.avatarText}>
@@ -52,16 +59,20 @@ export default function PostCard({ post, onLike }: PostCardProps) {
         </View>
         <View style={styles.userInfo}>
           <View style={styles.nameRow}>
-            <Text style={[styles.displayName, { color: theme.colors.text }]}>{post.user.displayName}</Text>
+            <TouchableOpacity onPress={() => onUserPress?.(post.user.id)}>
+              <Text style={[styles.displayName, { color: theme.colors.text }]}>{post.user.displayName}</Text>
+            </TouchableOpacity>
             {post.cryptoVerified && (
               <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
                 <Text style={styles.verifiedText}>₿</Text>
               </View>
             )}
-            <Text style={[styles.username, { color: theme.colors.textSecondary }]}>@{post.user.username}</Text>
+            <TouchableOpacity onPress={() => onUserPress?.(post.user.id)}>
+              <Text style={[styles.username, { color: theme.colors.textSecondary }]}>@{post.user.username}</Text>
+            </TouchableOpacity>
             <Text style={[styles.time, { color: theme.colors.textSecondary }]}>· {formatTime(post.createdAt)}</Text>
           </View>
-          <Text style={[styles.netWorth, { color: theme.colors.primary }]}>{formatNetWorth(post.user.netWorth)}</Text>
+          <Text style={[styles.netWorth, { color: '#00ba7c' }]}>{formatNetWorth(post.user.netWorth)}</Text>
         </View>
       </View>
       <Text style={[styles.content, { color: theme.colors.text }]}>{post.content}</Text>
@@ -79,9 +90,12 @@ export default function PostCard({ post, onLike }: PostCardProps) {
             {post.likes}
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.actionButton}>
+        <TouchableOpacity 
+          style={styles.actionButton}
+          onPress={() => onPress?.(post.id)}
+        >
           <Ionicons name="chatbubble-outline" size={20} color={theme.colors.textSecondary} />
-          <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>{post.replies.length}</Text>
+          <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>{post.replyCount ?? post.replies.length}</Text>
         </TouchableOpacity>
       </View>
       {post.replies.length > 0 && (
@@ -94,7 +108,7 @@ export default function PostCard({ post, onLike }: PostCardProps) {
           ))}
         </View>
       )}
-    </View>
+    </TouchableOpacity>
   );
 }
 

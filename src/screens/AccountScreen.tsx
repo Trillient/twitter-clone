@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,15 +8,20 @@ import {
   ScrollView,
   Alert,
   ActivityIndicator,
+  FlatList,
 } from 'react-native';
-import { User } from '../types';
+import { useNavigation } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
+import { User, Post } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
+import PostCard from '../components/PostCard';
 
 export default function AccountScreen() {
-  const { theme } = useTheme();
+  const { theme, isDark, toggleTheme } = useTheme();
   const { user, loading, login, signup, loginWithGoogle, logout, refreshUser } = useAuth();
+  const navigation = useNavigation();
   const [isSignup, setIsSignup] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -24,6 +29,15 @@ export default function AccountScreen() {
   const [authLoading, setAuthLoading] = useState(false);
   const [btcAddress, setBtcAddress] = useState('');
   const [showBtcInput, setShowBtcInput] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [editingUsername, setEditingUsername] = useState(false);
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editUsername, setEditUsername] = useState('');
+  const [checkingUsername, setCheckingUsername] = useState(false);
+  const [usernameAvailable, setUsernameAvailable] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [myPosts, setMyPosts] = useState<Post[]>([]);
+  const [loadingPosts, setLoadingPosts] = useState(false);
 
   const handleAuth = async () => {
     if (!username.trim() || !password.trim()) {
@@ -86,6 +100,133 @@ export default function AccountScreen() {
         Alert.alert('Error', 'Failed to save BTC address');
       }
     }
+  };
+
+  useEffect(() => {
+    if (user) {
+      loadMyPosts();
+    }
+  }, [user]);
+
+  const loadMyPosts = async () => {
+    if (!user) return;
+    try {
+      setLoadingPosts(true);
+      const posts = await apiClient.getUserPosts(user.id);
+      const transformedPosts: Post[] = posts.map((p: any) => ({
+        id: p.id,
+        userId: p.userId,
+        user: p.user,
+        content: p.content,
+        createdAt: new Date(p.createdAt),
+        likes: p.likes,
+        likedBy: p.likedBy || [],
+        replies: [],
+        cryptoVerified: p.cryptoVerified,
+      }));
+      setMyPosts(transformedPosts);
+    } catch (error) {
+      console.error('Error loading my posts:', error);
+    } finally {
+      setLoadingPosts(false);
+    }
+  };
+
+  const checkUsernameAvailability = async (username: string) => {
+    if (!username.trim()) {
+      setUsernameAvailable(null);
+      return;
+    }
+
+    if (username === user?.username) {
+      setUsernameAvailable(true);
+      return;
+    }
+
+    try {
+      setCheckingUsername(true);
+      const result = await apiClient.checkUsernameAvailability(username.trim());
+      setUsernameAvailable(result.available);
+    } catch (error) {
+      console.error('Error checking username:', error);
+      setUsernameAvailable(false);
+    } finally {
+      setCheckingUsername(false);
+    }
+  };
+
+  const handleSaveName = async () => {
+    if (!user || !editDisplayName.trim()) return;
+
+    try {
+      setSaving(true);
+      const result = await apiClient.updateUser(user.id, {
+        displayName: editDisplayName.trim(),
+      });
+      await refreshUser();
+      setEditingName(false);
+      setEditDisplayName('');
+      Alert.alert('Success', 'Display name updated!');
+    } catch (error) {
+      Alert.alert('Error', 'Failed to update display name');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveUsername = async () => {
+    if (!user || !editUsername.trim() || usernameAvailable !== true) return;
+
+    try {
+      setSaving(true);
+      const result = await apiClient.updateUser(user.id, {
+        username: editUsername.trim(),
+      });
+      await refreshUser();
+      setEditingUsername(false);
+      setEditUsername('');
+      setUsernameAvailable(null);
+      Alert.alert('Success', 'Username updated!');
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to update username');
+      setUsernameAvailable(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleLikePost = async (postId: string) => {
+    if (!user) return;
+
+    try {
+      await apiClient.likePost(postId, user.id);
+      setMyPosts((prevPosts) =>
+        prevPosts.map((post) => {
+          if (post.id === postId) {
+            const isLiked = post.likedBy.includes(user.id);
+            return {
+              ...post,
+              likes: isLiked ? post.likes - 1 : post.likes + 1,
+              likedBy: isLiked
+                ? post.likedBy.filter((id) => id !== user.id)
+                : [...post.likedBy, user.id],
+            };
+          }
+          return post;
+        })
+      );
+    } catch (error) {
+      console.error('Error liking post:', error);
+      Alert.alert('Error', 'Failed to like post');
+    }
+  };
+
+  const handlePostPress = (postId: string) => {
+    navigation.navigate('PostDetail' as never, { postId } as never);
+  };
+
+  const handleDM = () => {
+    navigation.navigate('Conversations' as never);
   };
 
   const formatNetWorth = (amount: number): string => {
@@ -229,10 +370,123 @@ export default function AccountScreen() {
             {user.displayName.charAt(0).toUpperCase()}
           </Text>
         </View>
-        <Text style={[styles.displayName, { color: theme.colors.text }]}>{user.displayName}</Text>
-        <Text style={[styles.username, { color: theme.colors.textSecondary }]}>@{user.username}</Text>
+        {editingName ? (
+          <View style={styles.editContainer}>
+            <TextInput
+              style={[styles.editInput, {
+                borderColor: theme.colors.inputBorder,
+                backgroundColor: theme.colors.inputBackground,
+                color: theme.colors.text
+              }]}
+              value={editDisplayName}
+              onChangeText={setEditDisplayName}
+              placeholder="Display Name"
+              placeholderTextColor={theme.colors.placeholder}
+              autoFocus
+            />
+            <View style={styles.editActions}>
+              <TouchableOpacity
+                onPress={() => {
+                  setEditingName(false);
+                  setEditDisplayName('');
+                }}
+                style={styles.editCancelButton}
+              >
+                <Text style={[styles.editCancelText, { color: theme.colors.textSecondary }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSaveName}
+                style={[styles.editSaveButton, { backgroundColor: theme.colors.primary }]}
+                disabled={saving || !editDisplayName.trim()}
+              >
+                {saving ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.editSaveText}>Save</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <TouchableOpacity onPress={() => {
+            setEditingName(true);
+            setEditDisplayName(user.displayName);
+          }}>
+            <Text style={[styles.displayName, { color: theme.colors.text }]}>
+              {user.displayName} <Ionicons name="pencil" size={16} color={theme.colors.textSecondary} />
+            </Text>
+          </TouchableOpacity>
+        )}
+        {editingUsername ? (
+          <View style={styles.editContainer}>
+            <TextInput
+              style={[styles.editInput, {
+                borderColor: usernameAvailable === false 
+                  ? theme.colors.error 
+                  : usernameAvailable === true 
+                  ? '#00ba7c' 
+                  : theme.colors.inputBorder,
+                backgroundColor: theme.colors.inputBackground,
+                color: theme.colors.text
+              }]}
+              value={editUsername}
+              onChangeText={(text) => {
+                setEditUsername(text);
+                checkUsernameAvailability(text);
+              }}
+              placeholder="Username"
+              placeholderTextColor={theme.colors.placeholder}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+            />
+            {checkingUsername ? (
+              <Text style={[styles.usernameHint, { color: theme.colors.textSecondary }]}>Checking...</Text>
+            ) : usernameAvailable === false ? (
+              <Text style={[styles.usernameHint, { color: theme.colors.error }]}>Username not available</Text>
+            ) : usernameAvailable === true ? (
+              <Text style={[styles.usernameHint, { color: '#00ba7c' }]}>Username available</Text>
+            ) : null}
+            <View style={styles.editActions}>
+              <TouchableOpacity
+                onPress={() => {
+                  setEditingUsername(false);
+                  setEditUsername('');
+                  setUsernameAvailable(null);
+                }}
+                style={styles.editCancelButton}
+              >
+                <Text style={[styles.editCancelText, { color: theme.colors.textSecondary }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSaveUsername}
+                style={[
+                  styles.editSaveButton,
+                  { backgroundColor: theme.colors.primary },
+                  usernameAvailable !== true && { opacity: 0.5 }
+                ]}
+                disabled={saving || usernameAvailable !== true}
+              >
+                {saving ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.editSaveText}>Save</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <TouchableOpacity onPress={() => {
+            setEditingUsername(true);
+            setEditUsername(user.username);
+          }}>
+            <Text style={[styles.username, { color: theme.colors.textSecondary }]}>
+              @{user.username} <Ionicons name="pencil" size={14} color={theme.colors.textSecondary} />
+            </Text>
+          </TouchableOpacity>
+        )}
         <View style={[styles.netWorthBadge, { backgroundColor: theme.colors.surface }]}>
-          <Text style={[styles.netWorthText, { color: theme.colors.text }]}>
+          <Text style={[styles.netWorthText, { color: '#00ba7c' }]}>
             {formatNetWorth(user.netWorth)}
           </Text>
         </View>
@@ -299,6 +553,102 @@ export default function AccountScreen() {
               Send BTC to verify your account
             </Text>
           </View>
+        )}
+      </View>
+
+      {/* Theme Toggle */}
+      <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
+        <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>Appearance</Text>
+        <TouchableOpacity
+          style={[styles.themeToggle, { borderColor: theme.colors.border }]}
+          onPress={toggleTheme}
+        >
+          <View style={styles.themeToggleContent}>
+            <Ionicons 
+              name={isDark ? 'moon' : 'sunny'} 
+              size={20} 
+              color={theme.colors.text} 
+            />
+            <Text style={[styles.themeToggleText, { color: theme.colors.text }]}>
+              {isDark ? 'Dark Mode' : 'Light Mode'}
+            </Text>
+          </View>
+          <Ionicons 
+            name="chevron-forward" 
+            size={20} 
+            color={theme.colors.textSecondary} 
+          />
+        </TouchableOpacity>
+      </View>
+
+      {/* Messages */}
+      <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
+        <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>Messages</Text>
+        <TouchableOpacity
+          style={[styles.themeToggle, { borderColor: theme.colors.border }]}
+          onPress={handleDM}
+        >
+          <View style={styles.themeToggleContent}>
+            <Ionicons 
+              name="mail-outline" 
+              size={20} 
+              color={theme.colors.text} 
+            />
+            <Text style={[styles.themeToggleText, { color: theme.colors.text }]}>
+              Direct Messages
+            </Text>
+          </View>
+          <Ionicons 
+            name="chevron-forward" 
+            size={20} 
+            color={theme.colors.textSecondary} 
+          />
+        </TouchableOpacity>
+      </View>
+
+      {/* Theme Toggle */}
+      <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
+        <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>Appearance</Text>
+        <TouchableOpacity
+          style={[styles.themeToggle, { borderColor: theme.colors.border }]}
+          onPress={toggleTheme}
+        >
+          <View style={styles.themeToggleContent}>
+            <Ionicons 
+              name={isDark ? 'moon' : 'sunny'} 
+              size={20} 
+              color={theme.colors.text} 
+            />
+            <Text style={[styles.themeToggleText, { color: theme.colors.text }]}>
+              {isDark ? 'Dark Mode' : 'Light Mode'}
+            </Text>
+          </View>
+          <Ionicons 
+            name="chevron-forward" 
+            size={20} 
+            color={theme.colors.textSecondary} 
+          />
+        </TouchableOpacity>
+      </View>
+
+      {/* My Posts */}
+      <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
+        <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>My Posts</Text>
+        {loadingPosts ? (
+          <ActivityIndicator size="small" color={theme.colors.primary} style={styles.loadingPosts} />
+        ) : myPosts.length === 0 ? (
+          <Text style={[styles.noPostsText, { color: theme.colors.textSecondary }]}>
+            You haven't posted anything yet
+          </Text>
+        ) : (
+          <FlatList
+            data={myPosts}
+            renderItem={({ item }) => (
+              <PostCard post={item} onLike={handleLikePost} onPress={handlePostPress} onUserPress={(userId) => navigation.navigate('UserProfile' as never, { userId } as never)} />
+            )}
+            keyExtractor={(item) => item.id}
+            scrollEnabled={false}
+          />
         )}
       </View>
 
@@ -500,5 +850,68 @@ const styles = StyleSheet.create({
   logoutText: {
     fontSize: 16,
     fontWeight: '600',
+  },
+  editContainer: {
+    width: '100%',
+    marginTop: 8,
+  },
+  editInput: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 16,
+    marginBottom: 8,
+  },
+  editActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 12,
+  },
+  editCancelButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  editCancelText: {
+    fontSize: 16,
+  },
+  editSaveButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 24,
+    borderRadius: 24,
+  },
+  editSaveText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  usernameHint: {
+    fontSize: 12,
+    marginBottom: 8,
+    marginLeft: 4,
+  },
+  themeToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    borderWidth: 1,
+    borderRadius: 8,
+    marginTop: 8,
+  },
+  themeToggleContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  themeToggleText: {
+    fontSize: 16,
+  },
+  loadingPosts: {
+    marginVertical: 20,
+  },
+  noPostsText: {
+    textAlign: 'center',
+    marginVertical: 20,
+    fontSize: 14,
   },
 });

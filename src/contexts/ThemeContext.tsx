@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export interface Theme {
   colors: {
@@ -68,21 +68,56 @@ interface ThemeContextType {
   theme: Theme;
   isDark: boolean;
   toggleTheme: () => void;
+  setTheme: (isDark: boolean) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+const THEME_KEY = '@stackd_theme';
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  // Default to dark mode
   const [isDark, setIsDark] = useState(true);
+  const [isLoaded, setIsLoaded] = useState(false);
   const theme = isDark ? darkTheme : lightTheme;
 
-  const toggleTheme = () => {
-    setIsDark((prev) => !prev);
+  useEffect(() => {
+    loadTheme();
+  }, []);
+
+  const loadTheme = async () => {
+    try {
+      const storedTheme = await AsyncStorage.getItem(THEME_KEY);
+      if (storedTheme !== null) {
+        setIsDark(storedTheme === 'dark');
+      }
+    } catch (error) {
+      console.error('Error loading theme:', error);
+    } finally {
+      setIsLoaded(true);
+    }
+  };
+
+  const toggleTheme = async () => {
+    const newTheme = !isDark;
+    setIsDark(newTheme);
+    try {
+      await AsyncStorage.setItem(THEME_KEY, newTheme ? 'dark' : 'light');
+    } catch (error) {
+      console.error('Error saving theme:', error);
+    }
+  };
+
+  const setTheme = async (isDarkMode: boolean) => {
+    setIsDark(isDarkMode);
+    try {
+      await AsyncStorage.setItem(THEME_KEY, isDarkMode ? 'dark' : 'light');
+    } catch (error) {
+      console.error('Error saving theme:', error);
+    }
   };
 
   return (
-    <ThemeContext.Provider value={{ theme, isDark, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme, isDark, toggleTheme, setTheme }}>
       {children}
     </ThemeContext.Provider>
   );

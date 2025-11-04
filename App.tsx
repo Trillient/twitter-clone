@@ -1,6 +1,7 @@
 import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,8 +12,43 @@ import MainFeedScreen from './src/screens/MainFeedScreen';
 import PollsScreen from './src/screens/PollsScreen';
 import LeaderboardScreen from './src/screens/LeaderboardScreen';
 import AccountScreen from './src/screens/AccountScreen';
+import PostDetailScreen from './src/screens/PostDetailScreen';
+import UserProfileScreen from './src/screens/UserProfileScreen';
+import ChatScreen from './src/screens/ChatScreen';
+import ConversationsScreen from './src/screens/ConversationsScreen';
 
 const Tab = createBottomTabNavigator();
+const Stack = createNativeStackNavigator();
+
+function FeedStack() {
+  const { theme } = useTheme();
+  return (
+    <Stack.Navigator
+      screenOptions={{
+        headerStyle: {
+          backgroundColor: theme.colors.background,
+        },
+        headerTintColor: theme.colors.text,
+        headerTitleStyle: {
+          fontWeight: 'bold',
+        },
+        headerBackTitle: 'Back',
+      }}
+    >
+      <Stack.Screen name="FeedMain" component={MainFeedScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="PostDetail" component={PostDetailScreen} options={{ title: 'Post', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="UserProfile" component={UserProfileScreen} options={{ title: 'Profile', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="Conversations" component={ConversationsScreen} options={{ title: 'Messages', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="Chat" component={ChatScreen} options={({ route }) => {
+        const { otherUserId } = route.params as { otherUserId: string };
+        return { 
+          title: 'Chat',
+          headerBackTitle: 'Back' 
+        };
+      }} />
+    </Stack.Navigator>
+  );
+}
 
 function AppNavigator() {
   const { theme } = useTheme();
@@ -53,7 +89,7 @@ function AppNavigator() {
           },
         })}
       >
-        <Tab.Screen name="Feed" component={MainFeedScreen} />
+        <Tab.Screen name="Feed" component={FeedStack} />
         <Tab.Screen name="Polls" component={PollsScreen} />
         <Tab.Screen name="Leaderboard" component={LeaderboardScreen} />
         <Tab.Screen name="Account" component={AccountScreen} />

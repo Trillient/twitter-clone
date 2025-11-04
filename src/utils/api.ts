@@ -97,8 +97,13 @@ export class ApiClient {
     });
   }
 
+  async checkUsernameAvailability(username: string) {
+    return this.request<{ available: boolean }>(`/users/check-username/${username}`);
+  }
+
   async updateUser(id: string, updates: {
     displayName?: string;
+    username?: string;
     netWorth?: number;
     cryptoVerified?: boolean;
     btcAddress?: string;
@@ -109,6 +114,26 @@ export class ApiClient {
     });
   }
 
+  async getUserPosts(userId: string) {
+    return this.request<any[]>(`/users/${userId}/posts`);
+  }
+
+  // Messages (DMs)
+  async getConversations(userId: string) {
+    return this.request<any[]>(`/messages/conversations/${userId}`);
+  }
+
+  async getMessages(userId: string, otherUserId: string) {
+    return this.request<any[]>(`/messages/${userId}/${otherUserId}`);
+  }
+
+  async sendMessage(senderId: string, receiverId: string, content: string) {
+    return this.request<any>('/messages', {
+      method: 'POST',
+      body: JSON.stringify({ senderId, receiverId, content }),
+    });
+  }
+
   // Posts
   async getPosts() {
     return this.request<any[]>('/posts');
@@ -116,6 +141,21 @@ export class ApiClient {
 
   async getPost(id: string) {
     return this.request<any>(`/posts/${id}`);
+  }
+
+  async getPostFull(id: string) {
+    return this.request<any>(`/posts/${id}/full`);
+  }
+
+  async getPostReplies(postId: string) {
+    return this.request<any[]>(`/posts/${postId}/replies`);
+  }
+
+  async repostPost(postId: string, userId: string) {
+    return this.request<any>(`/posts/${postId}/repost`, {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
   }
 
   async createPost(post: {

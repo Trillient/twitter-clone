@@ -7,6 +7,7 @@ import authRouter from './routes/auth';
 import usersRouter from './routes/users';
 import postsRouter from './routes/posts';
 import pollsRouter from './routes/polls';
+import messagesRouter from './routes/messages';
 
 dotenv.config();
 
@@ -66,9 +67,42 @@ const pool: Pool = createPool();
         );
       }
     }
+
+    // Create messages table if it doesn't exist
+    const [tables] = await pool.execute(
+      `SELECT TABLE_NAME 
+       FROM INFORMATION_SCHEMA.TABLES 
+       WHERE TABLE_SCHEMA = ? 
+       AND TABLE_NAME = 'messages'`,
+      [process.env.DB_NAME || 'stackd_db']
+    );
+
+    if ((tables as any[]).length === 0) {
+      console.log('Creating messages table...');
+      await pool.execute(`
+        CREATE TABLE messages (
+          id VARCHAR(36) PRIMARY KEY,
+          sender_id VARCHAR(36) NOT NULL,
+          receiver_id VARCHAR(36) NOT NULL,
+          content TEXT NOT NULL,
+          \`read\` BOOLEAN DEFAULT FALSE,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
+          FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE,
+          INDEX idx_sender_id (sender_id),
+          INDEX idx_receiver_id (receiver_id),
+          INDEX idx_conversation (sender_id, receiver_id),
+          INDEX idx_created_at (created_at DESC)
+        )
+      `);
+      console.log('Messages table created successfully');
+    } else {
+      console.log('Messages table already exists');
+    }
   } catch (error: any) {
-    if (error.code !== 'ER_DUP_FIELDNAME') {
-      console.error('Migration error:', error);
+    console.error('Migration error:', error);
+    if (error.code !== 'ER_DUP_FIELDNAME' && error.code !== 'ER_DUP_TABLE') {
+      throw error;
     }
   }
 })();
@@ -78,6 +112,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/posts', postsRouter);
 app.use('/api/polls', pollsRouter);
+app.use('/api/messages', messagesRouter);
 
 // Health check
 app.get('/health', (req: Request, res: Response) => {
