@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   Alert,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
 import { User } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
 import { apiClient } from '../utils/api';
@@ -15,6 +17,7 @@ export default function LeaderboardScreen() {
   const { theme } = useTheme();
   const [sortedUsers, setSortedUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const navigation = useNavigation();
 
   useEffect(() => {
     loadUsers();

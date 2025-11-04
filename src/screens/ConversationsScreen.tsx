@@ -23,6 +23,13 @@ export default function ConversationsScreen() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Remove headerLeft override so back button can show when navigated to
+    navigation.setOptions({
+      headerLeft: undefined,
+    });
+  }, [navigation]);
+
+  useEffect(() => {
     loadConversations();
   }, [user]);
 
@@ -83,10 +90,8 @@ export default function ConversationsScreen() {
             style={[styles.conversationItem, { borderBottomColor: theme.colors.border }]}
             onPress={() => handleConversationPress(item)}
           >
-            <View style={[styles.avatar, { backgroundColor: theme.colors.primary }]}>
-              <Text style={styles.avatarText}>
-                {item.user.displayName.charAt(0).toUpperCase()}
-              </Text>
+            <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+              <Ionicons name="person" size={20} color="#fff" />
             </View>
             <View style={styles.conversationContent}>
               <View style={styles.conversationHeader}>
@@ -142,11 +147,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
-  },
-  avatarText: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#fff',
   },
   conversationContent: {
     flex: 1,

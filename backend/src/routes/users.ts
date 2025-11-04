@@ -82,15 +82,17 @@ router.get('/:id/posts', async (req, res) => {
         u.crypto_verified,
         u.btc_address,
         COUNT(DISTINCT pl.user_id) as likes,
-        GROUP_CONCAT(DISTINCT pl.user_id) as liked_by
+        GROUP_CONCAT(DISTINCT pl.user_id) as liked_by,
+        COUNT(DISTINCT r.id) as reply_count
       FROM posts p
       JOIN users u ON p.user_id = u.id
       LEFT JOIN post_likes pl ON p.id = pl.post_id
+      LEFT JOIN posts r ON r.parent_id = p.id
       WHERE p.user_id = ? AND p.parent_id IS NULL
       GROUP BY p.id
       ORDER BY p.created_at DESC
     `, [req.params.id]);
-    
+
     const posts = (rows as any[]).map(post => ({
       id: post.id,
       userId: post.user_id,
@@ -108,9 +110,10 @@ router.get('/:id/posts', async (req, res) => {
       likes: post.likes || 0,
       likedBy: post.liked_by ? post.liked_by.split(',') : [],
       replies: [],
+      replyCount: post.reply_count || 0,
       cryptoVerified: Boolean(post.crypto_verified),
     }));
-    
+
     res.json(posts);
   } catch (error) {
     console.error('Error fetching user posts:', error);
@@ -118,26 +121,133 @@ router.get('/:id/posts', async (req, res) => {
   }
 });
 
+// Get user's liked posts
+router.get('/:id/liked-posts', async (req, res) => {
+  try {
+    const [rows] = await pool.execute(`
+      SELECT 
+        p.*,
+        u.username,
+        u.display_name,
+        u.avatar,
+        u.net_worth,
+        u.crypto_verified,
+        u.btc_address,
+        COUNT(DISTINCT pl2.user_id) as likes,
+        GROUP_CONCAT(DISTINCT pl2.user_id) as liked_by,
+        COUNT(DISTINCT r.id) as reply_count,
+        MAX(pl.created_at) as liked_at
+      FROM posts p
+      JOIN users u ON p.user_id = u.id
+      JOIN post_likes pl ON p.id = pl.post_id AND pl.user_id = ?
+      LEFT JOIN post_likes pl2 ON p.id = pl2.post_id
+      LEFT JOIN posts r ON r.parent_id = p.id
+      WHERE p.parent_id IS NULL
+      GROUP BY p.id
+      ORDER BY liked_at DESC
+    `, [req.params.id]);
+
+    const posts = (rows as any[]).map(post => ({
+      id: post.id,
+      userId: post.user_id,
+      user: {
+        id: post.user_id,
+        username: post.username,
+        displayName: post.display_name,
+        avatar: post.avatar,
+        netWorth: parseFloat(post.net_worth),
+        cryptoVerified: Boolean(post.crypto_verified),
+        btcAddress: post.btc_address,
+      },
+      content: post.content,
+      createdAt: post.created_at,
+      likes: post.likes || 0,
+      likedBy: post.liked_by ? post.liked_by.split(',') : [],
+      replies: [],
+      replyCount: post.reply_count || 0,
+      cryptoVerified: Boolean(post.crypto_verified),
+    }));
+
+    res.json(posts);
+  } catch (error) {
+    console.error('Error fetching user liked posts:', error);
+    res.status(500).json({ error: 'Failed to fetch user liked posts' });
+  }
+});
+
+// Get user's reply posts (posts where user has replied)
+router.get('/:id/replies', async (req, res) => {
+  try {
+    const [rows] = await pool.execute(`
+      SELECT DISTINCT
+        p.*,
+        u.username,
+        u.display_name,
+        u.avatar,
+        u.net_worth,
+        u.crypto_verified,
+        u.btc_address,
+        COUNT(DISTINCT pl.user_id) as likes,
+        GROUP_CONCAT(DISTINCT pl.user_id) as liked_by,
+        COUNT(DISTINCT r.id) as reply_count
+      FROM posts p
+      JOIN users u ON p.user_id = u.id
+      JOIN posts rp ON rp.parent_id = p.id AND rp.user_id = ?
+      LEFT JOIN post_likes pl ON p.id = pl.post_id
+      LEFT JOIN posts r ON r.parent_id = p.id
+      WHERE p.parent_id IS NULL
+      GROUP BY p.id
+      ORDER BY MAX(rp.created_at) DESC
+    `, [req.params.id]);
+
+    const posts = (rows as any[]).map(post => ({
+      id: post.id,
+      userId: post.user_id,
+      user: {
+        id: post.user_id,
+        username: post.username,
+        displayName: post.display_name,
+        avatar: post.avatar,
+        netWorth: parseFloat(post.net_worth),
+        cryptoVerified: Boolean(post.crypto_verified),
+        btcAddress: post.btc_address,
+      },
+      content: post.content,
+      createdAt: post.created_at,
+      likes: post.likes || 0,
+      likedBy: post.liked_by ? post.liked_by.split(',') : [],
+      replies: [],
+      replyCount: post.reply_count || 0,
+      cryptoVerified: Boolean(post.crypto_verified),
+    }));
+
+    res.json(posts);
+  } catch (error) {
+    console.error('Error fetching user reply posts:', error);
+    res.status(500).json({ error: 'Failed to fetch user reply posts' });
+  }
+});
+
 // Update user
 router.put('/:id', async (req, res) => {
   try {
     const { displayName, username, netWorth, cryptoVerified, btcAddress } = req.body;
-    
+
     // If username is being changed, check availability
     if (username) {
       const [existing] = await pool.execute(
         'SELECT id FROM users WHERE username = ? AND id != ?',
         [username, req.params.id]
       );
-      
+
       if ((existing as any[]).length > 0) {
         return res.status(409).json({ error: 'Username already exists' });
       }
     }
-    
+
     const updates: string[] = [];
     const values: any[] = [];
-    
+
     if (displayName !== undefined) {
       updates.push('display_name = ?');
       values.push(displayName);
@@ -158,24 +268,24 @@ router.put('/:id', async (req, res) => {
       updates.push('btc_address = ?');
       values.push(btcAddress);
     }
-    
+
     if (updates.length === 0) {
       return res.json({ success: true });
     }
-    
+
     values.push(req.params.id);
-    
+
     await pool.execute(
       `UPDATE users SET ${updates.join(', ')} WHERE id = ?`,
       values
     );
-    
+
     // Get updated user
     const [userRows] = await pool.execute(
       'SELECT id, username, display_name, avatar, net_worth, crypto_verified, btc_address FROM users WHERE id = ?',
       [req.params.id]
     );
-    
+
     const user = (userRows as any[])[0];
     res.json({
       success: true,

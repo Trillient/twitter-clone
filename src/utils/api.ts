@@ -118,6 +118,14 @@ export class ApiClient {
     return this.request<any[]>(`/users/${userId}/posts`);
   }
 
+  async getUserLikedPosts(userId: string) {
+    return this.request<any[]>(`/users/${userId}/liked-posts`);
+  }
+
+  async getUserReplyPosts(userId: string) {
+    return this.request<any[]>(`/users/${userId}/replies`);
+  }
+
   // Messages (DMs)
   async getConversations(userId: string) {
     return this.request<any[]>(`/messages/conversations/${userId}`);

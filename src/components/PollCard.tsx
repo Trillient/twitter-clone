@@ -59,10 +59,8 @@ export default function PollCard({ poll, onVote }: PollCardProps) {
   return (
     <View style={[styles.container, { borderBottomColor: theme.colors.border }]}>
       <View style={styles.header}>
-        <View style={[styles.avatar, { backgroundColor: theme.colors.primary }]}>
-          <Text style={styles.avatarText}>
-            {poll.user.displayName.charAt(0).toUpperCase()}
-          </Text>
+        <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+          <Ionicons name="person" size={20} color="#fff" />
         </View>
         <View style={styles.userInfo}>
           <View style={styles.nameRow}>
@@ -145,11 +143,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
-  },
-  avatarText: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#fff',
   },
   userInfo: {
     flex: 1,

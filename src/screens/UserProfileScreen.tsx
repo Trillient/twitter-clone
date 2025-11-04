@@ -3,7 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
   ActivityIndicator,
   FlatList,
@@ -17,6 +16,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
 import PostCard from '../components/PostCard';
 
+type TabType = 'posts' | 'likes' | 'replies';
+
 export default function UserProfileScreen() {
   const { theme } = useTheme();
   const { user: currentUser } = useAuth();
@@ -25,13 +26,22 @@ export default function UserProfileScreen() {
   const { userId } = route.params as { userId: string };
 
   const [user, setUser] = useState<User | null>(null);
+  const [activeTab, setActiveTab] = useState<TabType>('posts');
   const [posts, setPosts] = useState<Post[]>([]);
+  const [likedPosts, setLikedPosts] = useState<Post[]>([]);
+  const [replyPosts, setReplyPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingPosts, setLoadingPosts] = useState(false);
 
   useEffect(() => {
     loadUser();
   }, [userId]);
+
+  useEffect(() => {
+    if (user) {
+      loadData();
+    }
+  }, [user, activeTab]);
 
   const loadUser = async () => {
     try {
@@ -46,7 +56,6 @@ export default function UserProfileScreen() {
         cryptoVerified: Boolean(userData.crypto_verified),
         btcAddress: userData.btc_address,
       });
-      await loadPosts();
     } catch (error) {
       console.error('Error loading user:', error);
       Alert.alert('Error', 'Failed to load user profile');
@@ -55,25 +64,58 @@ export default function UserProfileScreen() {
     }
   };
 
-  const loadPosts = async () => {
+  const loadData = async () => {
+    if (!user) return;
     try {
       setLoadingPosts(true);
-      const postsData = await apiClient.getUserPosts(userId);
-      const transformedPosts: Post[] = postsData.map((p: any) => ({
-        id: p.id,
-        userId: p.userId,
-        user: p.user,
-        content: p.content,
-        createdAt: new Date(p.createdAt),
-        likes: p.likes,
-        likedBy: p.likedBy || [],
-        replies: [],
-        replyCount: p.replyCount || 0,
-        cryptoVerified: p.cryptoVerified,
-      }));
-      setPosts(transformedPosts);
+      if (activeTab === 'posts') {
+        const postsData = await apiClient.getUserPosts(user.id);
+        const transformedPosts: Post[] = postsData.map((p: any) => ({
+          id: p.id,
+          userId: p.userId,
+          user: p.user,
+          content: p.content,
+          createdAt: new Date(p.createdAt),
+          likes: p.likes,
+          likedBy: p.likedBy || [],
+          replies: [],
+          replyCount: p.replyCount || 0,
+          cryptoVerified: p.cryptoVerified,
+        }));
+        setPosts(transformedPosts);
+      } else if (activeTab === 'likes') {
+        const likedPostsData = await apiClient.getUserLikedPosts(user.id);
+        const transformedPosts: Post[] = likedPostsData.map((p: any) => ({
+          id: p.id,
+          userId: p.userId,
+          user: p.user,
+          content: p.content,
+          createdAt: new Date(p.createdAt),
+          likes: p.likes,
+          likedBy: p.likedBy || [],
+          replies: [],
+          replyCount: p.replyCount || 0,
+          cryptoVerified: p.cryptoVerified,
+        }));
+        setLikedPosts(transformedPosts);
+      } else if (activeTab === 'replies') {
+        const replyPostsData = await apiClient.getUserReplyPosts(user.id);
+        const transformedPosts: Post[] = replyPostsData.map((p: any) => ({
+          id: p.id,
+          userId: p.userId,
+          user: p.user,
+          content: p.content,
+          createdAt: new Date(p.createdAt),
+          likes: p.likes,
+          likedBy: p.likedBy || [],
+          replies: [],
+          replyCount: p.replyCount || 0,
+          cryptoVerified: p.cryptoVerified,
+        }));
+        setReplyPosts(transformedPosts);
+      }
     } catch (error) {
-      console.error('Error loading posts:', error);
+      console.error('Error loading data:', error);
     } finally {
       setLoadingPosts(false);
     }
@@ -84,8 +126,8 @@ export default function UserProfileScreen() {
 
     try {
       await apiClient.likePost(postId, currentUser.id);
-      setPosts((prevPosts) =>
-        prevPosts.map((post) => {
+      const updatePosts = (postList: Post[]) =>
+        postList.map((post) => {
           if (post.id === postId) {
             const isLiked = post.likedBy.includes(currentUser.id);
             return {
@@ -97,8 +139,10 @@ export default function UserProfileScreen() {
             };
           }
           return post;
-        })
-      );
+        });
+      setPosts(updatePosts);
+      setLikedPosts(updatePosts);
+      setReplyPosts(updatePosts);
     } catch (error) {
       console.error('Error liking post:', error);
       Alert.alert('Error', 'Failed to like post');
@@ -124,6 +168,12 @@ export default function UserProfileScreen() {
     return `$${amount.toFixed(2)}`;
   };
 
+  const getCurrentPosts = () => {
+    if (activeTab === 'posts') return posts;
+    if (activeTab === 'likes') return likedPosts;
+    return replyPosts;
+  };
+
   if (loading) {
     return (
       <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
@@ -141,58 +191,105 @@ export default function UserProfileScreen() {
   }
 
   const isOwnProfile = currentUser?.id === user.id;
+  const currentPosts = getCurrentPosts();
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: theme.colors.background }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      {/* Compact Profile Header */}
       <View style={[styles.profileHeader, { borderBottomColor: theme.colors.border }]}>
-        <View style={[styles.avatar, { backgroundColor: theme.colors.primary }]}>
-          <Text style={styles.avatarText}>
-            {user.displayName.charAt(0).toUpperCase()}
-          </Text>
-        </View>
-        <Text style={[styles.displayName, { color: theme.colors.text }]}>{user.displayName}</Text>
-        <Text style={[styles.username, { color: theme.colors.textSecondary }]}>@{user.username}</Text>
-        <View style={[styles.netWorthBadge, { backgroundColor: theme.colors.surface }]}>
-          <Text style={[styles.netWorthText, { color: '#00ba7c' }]}>
-            {formatNetWorth(user.netWorth)}
-          </Text>
-        </View>
-        {user.cryptoVerified && (
-          <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
-            <Text style={styles.verifiedText}>₿ Verified</Text>
+        <View style={styles.profileTop}>
+          <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+            <Ionicons name="person" size={24} color="#fff" />
           </View>
-        )}
+          <View style={styles.profileInfo}>
+            <Text style={[styles.displayName, { color: theme.colors.text }]}>
+              {user.displayName}
+            </Text>
+            <Text style={[styles.username, { color: theme.colors.textSecondary }]}>
+              @{user.username}
+            </Text>
+            <View style={styles.netWorthRow}>
+              <Text style={[styles.netWorthText, { color: '#00ba7c' }]}>
+                {formatNetWorth(user.netWorth)}
+              </Text>
+              {user.cryptoVerified && (
+                <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
+                  <Text style={styles.verifiedText}>₿</Text>
+                </View>
+              )}
+            </View>
+          </View>
+        </View>
         {!isOwnProfile && (
           <TouchableOpacity
             style={[styles.dmButton, { backgroundColor: theme.colors.primary }]}
             onPress={handleDM}
           >
-            <Ionicons name="mail-outline" size={20} color="#fff" />
+            <Ionicons name="mail-outline" size={16} color="#fff" />
             <Text style={styles.dmButtonText}>Message</Text>
           </TouchableOpacity>
         )}
       </View>
 
-      <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
-        <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>Posts</Text>
-        {loadingPosts ? (
-          <ActivityIndicator size="small" color={theme.colors.primary} style={styles.loadingPosts} />
-        ) : posts.length === 0 ? (
-          <Text style={[styles.noPostsText, { color: theme.colors.textSecondary }]}>
-            No posts yet
+      {/* Tabs */}
+      <View style={[styles.tabsContainer, { borderBottomColor: theme.colors.border }]}>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'posts' && styles.activeTab]}
+          onPress={() => setActiveTab('posts')}
+        >
+          <Text style={[styles.tabText, { color: activeTab === 'posts' ? theme.colors.text : theme.colors.textSecondary }]}>
+            Posts
           </Text>
-        ) : (
-          <FlatList
-            data={posts}
-            renderItem={({ item }) => (
-              <PostCard post={item} onLike={handleLike} onPress={handlePostPress} />
-            )}
-            keyExtractor={(item) => item.id}
-            scrollEnabled={false}
-          />
-        )}
+          {activeTab === 'posts' && <View style={[styles.tabIndicator, { backgroundColor: theme.colors.primary }]} />}
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'likes' && styles.activeTab]}
+          onPress={() => setActiveTab('likes')}
+        >
+          <Text style={[styles.tabText, { color: activeTab === 'likes' ? theme.colors.text : theme.colors.textSecondary }]}>
+            Likes
+          </Text>
+          {activeTab === 'likes' && <View style={[styles.tabIndicator, { backgroundColor: theme.colors.primary }]} />}
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'replies' && styles.activeTab]}
+          onPress={() => setActiveTab('replies')}
+        >
+          <Text style={[styles.tabText, { color: activeTab === 'replies' ? theme.colors.text : theme.colors.textSecondary }]}>
+            Replies
+          </Text>
+          {activeTab === 'replies' && <View style={[styles.tabIndicator, { backgroundColor: theme.colors.primary }]} />}
+        </TouchableOpacity>
       </View>
-    </ScrollView>
+
+      {/* Content */}
+      {loadingPosts ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="small" color={theme.colors.primary} />
+        </View>
+      ) : currentPosts.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
+            {activeTab === 'posts' && `${user.displayName} hasn't posted anything yet`}
+            {activeTab === 'likes' && `${user.displayName} hasn't liked anything yet`}
+            {activeTab === 'replies' && `${user.displayName} hasn't replied to anything yet`}
+          </Text>
+        </View>
+      ) : (
+        <FlatList
+          data={currentPosts}
+          renderItem={({ item }) => (
+            <PostCard 
+              post={item} 
+              onLike={handleLike} 
+              onPress={handlePostPress}
+              onUserPress={(userId) => navigation.navigate('UserProfile' as never, { userId } as never)} 
+            />
+          )}
+          keyExtractor={(item) => item.id}
+        />
+      )}
+    </View>
   );
 }
 
@@ -200,88 +297,114 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  profileHeader: {
-    alignItems: 'center',
-    padding: 24,
-    borderBottomWidth: 1,
-  },
-  avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  avatarText: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  displayName: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginBottom: 4,
-  },
-  username: {
-    fontSize: 16,
-    marginBottom: 12,
-  },
-  netWorthBadge: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    marginBottom: 8,
-  },
-  netWorthText: {
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  verifiedBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    marginBottom: 12,
-  },
-  verifiedText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  dmButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 24,
-    gap: 8,
-  },
-  dmButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  section: {
-    padding: 16,
-    borderBottomWidth: 1,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    marginBottom: 12,
-  },
-  loadingPosts: {
-    marginVertical: 20,
-  },
-  noPostsText: {
-    textAlign: 'center',
-    marginVertical: 20,
-    fontSize: 14,
-  },
   errorText: {
     fontSize: 16,
     textAlign: 'center',
     marginTop: 50,
   },
+  profileHeader: {
+    padding: 16,
+    borderBottomWidth: 1,
+  },
+  profileTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 12,
+  },
+  avatar: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  profileInfo: {
+    flex: 1,
+  },
+  displayName: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginBottom: 2,
+  },
+  username: {
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  netWorthRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  netWorthText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  verifiedBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  verifiedText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+  dmButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 20,
+    gap: 6,
+    marginTop: 8,
+  },
+  dmButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  tabsContainer: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    position: 'relative',
+  },
+  activeTab: {
+    // Active tab styling
+  },
+  tabText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  tabIndicator: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingTop: 40,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingTop: 40,
+  },
+  emptyText: {
+    fontSize: 14,
+    textAlign: 'center',
+  },
 });
-
