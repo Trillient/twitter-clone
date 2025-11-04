@@ -7,60 +7,116 @@ import {
   TouchableOpacity,
   TextInput,
   RefreshControl,
+  Alert,
 } from 'react-native';
 import PostCard from '../components/PostCard';
 import { Post } from '../types';
-import { mockPosts, mockCurrentUser } from '../utils/mockData';
+import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
+import { apiClient } from '../utils/api';
 
 export default function MainFeedScreen() {
-  const [posts, setPosts] = useState<Post[]>(mockPosts);
+  const { theme } = useTheme();
+  const { user } = useAuth();
+  const [posts, setPosts] = useState<Post[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [newPostText, setNewPostText] = useState('');
   const [showComposer, setShowComposer] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    loadPosts();
+  }, []);
+
+  const loadPosts = async () => {
+    try {
+      setLoading(true);
+      const fetchedPosts = await apiClient.getPosts();
+      // Transform API response to Post format
+      const transformedPosts: Post[] = fetchedPosts.map((p: any) => ({
+        id: p.id,
+        userId: p.userId,
+        user: p.user,
+        content: p.content,
+        createdAt: new Date(p.createdAt),
+        likes: p.likes,
+        likedBy: p.likedBy || [],
+        replies: [],
+        cryptoVerified: p.cryptoVerified,
+      }));
+      setPosts(transformedPosts);
+    } catch (error) {
+      console.error('Error loading posts:', error);
+      Alert.alert('Error', 'Failed to load posts');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
 
   const onRefresh = React.useCallback(() => {
     setRefreshing(true);
-    // Simulate refresh
-    setTimeout(() => {
-      setPosts(mockPosts);
-      setRefreshing(false);
-    }, 1000);
+    loadPosts();
   }, []);
 
-  const handleLike = (postId: string) => {
-    setPosts((prevPosts) =>
-      prevPosts.map((post) => {
-        if (post.id === postId) {
-          const isLiked = post.likedBy.includes(mockCurrentUser.id);
-          return {
-            ...post,
-            likes: isLiked ? post.likes - 1 : post.likes + 1,
-            likedBy: isLiked
-              ? post.likedBy.filter((id) => id !== mockCurrentUser.id)
-              : [...post.likedBy, mockCurrentUser.id],
-          };
-        }
-        return post;
-      })
-    );
+  const handleLike = async (postId: string) => {
+    if (!user) return;
+    
+    try {
+      await apiClient.likePost(postId, user.id);
+      // Optimistically update UI
+      setPosts((prevPosts) =>
+        prevPosts.map((post) => {
+          if (post.id === postId) {
+            const isLiked = post.likedBy.includes(user.id);
+            return {
+              ...post,
+              likes: isLiked ? post.likes - 1 : post.likes + 1,
+              likedBy: isLiked
+                ? post.likedBy.filter((id) => id !== user.id)
+                : [...post.likedBy, user.id],
+            };
+          }
+          return post;
+        })
+      );
+    } catch (error) {
+      console.error('Error liking post:', error);
+      Alert.alert('Error', 'Failed to like post');
+    }
   };
 
-  const handlePost = () => {
+  const handlePost = async () => {
+    if (!user) return;
+    
     if (newPostText.trim()) {
-      const newPost: Post = {
-        id: Date.now().toString(),
-        userId: mockCurrentUser.id,
-        user: mockCurrentUser,
-        content: newPostText,
-        createdAt: new Date(),
-        likes: 0,
-        likedBy: [],
-        replies: [],
-        cryptoVerified: mockCurrentUser.cryptoVerified,
-      };
-      setPosts([newPost, ...posts]);
-      setNewPostText('');
-      setShowComposer(false);
+      try {
+        const newPostId = Date.now().toString();
+        await apiClient.createPost({
+          id: newPostId,
+          userId: user.id,
+          content: newPostText,
+        });
+        
+        // Optimistically add post
+        const newPost: Post = {
+          id: newPostId,
+          userId: user.id,
+          user: user,
+          content: newPostText,
+          createdAt: new Date(),
+          likes: 0,
+          likedBy: [],
+          replies: [],
+          cryptoVerified: user.cryptoVerified,
+        };
+        setPosts([newPost, ...posts]);
+        setNewPostText('');
+        setShowComposer(false);
+      } catch (error) {
+        console.error('Error creating post:', error);
+        Alert.alert('Error', 'Failed to create post');
+      }
     }
   };
 
@@ -69,7 +125,7 @@ export default function MainFeedScreen() {
   );
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <FlatList
         data={posts}
         renderItem={renderPost}
@@ -78,29 +134,34 @@ export default function MainFeedScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
         ListHeaderComponent={
-          <View style={styles.composer}>
+          <View style={[styles.composer, { borderBottomColor: theme.colors.border }]}>
             {showComposer ? (
               <>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, { 
+                    borderColor: theme.colors.inputBorder, 
+                    backgroundColor: theme.colors.inputBackground,
+                    color: theme.colors.text
+                  }]}
                   placeholder="What's happening?"
                   multiline
                   value={newPostText}
                   onChangeText={setNewPostText}
-                  placeholderTextColor="#666"
+                  placeholderTextColor={theme.colors.placeholder}
                 />
                 <View style={styles.composerActions}>
                   <TouchableOpacity
                     onPress={() => setShowComposer(false)}
                     style={styles.cancelButton}
                   >
-                    <Text style={styles.cancelText}>Cancel</Text>
+                    <Text style={[styles.cancelText, { color: theme.colors.textSecondary }]}>Cancel</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={handlePost}
                     style={[
                       styles.postButton,
-                      !newPostText.trim() && styles.postButtonDisabled,
+                      { backgroundColor: theme.colors.primary },
+                      !newPostText.trim() && { backgroundColor: theme.colors.textSecondary },
                     ]}
                   >
                     <Text style={styles.postButtonText}>Post</Text>
@@ -110,9 +171,9 @@ export default function MainFeedScreen() {
             ) : (
               <TouchableOpacity
                 onPress={() => setShowComposer(true)}
-                style={styles.composerTrigger}
+                style={[styles.composerTrigger, { backgroundColor: theme.colors.inputBackground }]}
               >
-                <Text style={styles.composerTriggerText}>What's happening?</Text>
+                <Text style={[styles.composerTriggerText, { color: theme.colors.placeholder }]}>What's happening?</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -125,25 +186,20 @@ export default function MainFeedScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
   },
   composer: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#e1e8ed',
   },
   composerTrigger: {
     padding: 12,
-    backgroundColor: '#f7f9fa',
     borderRadius: 24,
   },
   composerTriggerText: {
-    color: '#666',
     fontSize: 16,
   },
   input: {
     borderWidth: 1,
-    borderColor: '#e1e8ed',
     borderRadius: 8,
     padding: 12,
     fontSize: 16,
@@ -160,11 +216,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   cancelText: {
-    color: '#666',
     fontSize: 16,
   },
   postButton: {
-    backgroundColor: '#1DA1F2',
     paddingVertical: 8,
     paddingHorizontal: 24,
     borderRadius: 24,

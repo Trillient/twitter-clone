@@ -1,0 +1,111 @@
+import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { User } from '../types';
+import { apiClient } from '../utils/api';
+
+interface AuthContextType {
+  user: User | null;
+  token: string | null;
+  loading: boolean;
+  login: (username: string, password: string) => Promise<void>;
+  signup: (username: string, password: string, displayName?: string) => Promise<void>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+const TOKEN_KEY = '@stackd_token';
+const USER_KEY = '@stackd_user';
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    loadStoredAuth();
+  }, []);
+
+  const loadStoredAuth = async () => {
+    try {
+      const storedToken = await AsyncStorage.getItem(TOKEN_KEY);
+      const storedUser = await AsyncStorage.getItem(USER_KEY);
+
+      if (storedToken && storedUser) {
+        setToken(storedToken);
+        setUser(JSON.parse(storedUser));
+        apiClient.setToken(storedToken);
+        // Verify token is still valid
+        try {
+          await refreshUser();
+        } catch (error) {
+          // Token invalid, clear storage
+          await logout();
+        }
+      }
+    } catch (error) {
+      console.error('Error loading stored auth:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const login = async (username: string, password: string) => {
+    try {
+      const response = await apiClient.login(username, password);
+      await AsyncStorage.setItem(TOKEN_KEY, response.token);
+      await AsyncStorage.setItem(USER_KEY, JSON.stringify(response.user));
+      setToken(response.token);
+      setUser(response.user);
+      apiClient.setToken(response.token);
+    } catch (error: any) {
+      throw new Error(error.message || 'Login failed');
+    }
+  };
+
+  const signup = async (username: string, password: string, displayName?: string) => {
+    try {
+      const response = await apiClient.signup(username, password, displayName);
+      await AsyncStorage.setItem(TOKEN_KEY, response.token);
+      await AsyncStorage.setItem(USER_KEY, JSON.stringify(response.user));
+      setToken(response.token);
+      setUser(response.user);
+      apiClient.setToken(response.token);
+    } catch (error: any) {
+      throw new Error(error.message || 'Signup failed');
+    }
+  };
+
+  const logout = async () => {
+    await AsyncStorage.removeItem(TOKEN_KEY);
+    await AsyncStorage.removeItem(USER_KEY);
+    setToken(null);
+    setUser(null);
+    apiClient.setToken(null);
+  };
+
+  const refreshUser = async () => {
+    try {
+      const response = await apiClient.getCurrentUser();
+      setUser(response.user);
+      await AsyncStorage.setItem(USER_KEY, JSON.stringify(response.user));
+    } catch (error) {
+      throw error;
+    }
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, token, loading, login, signup, logout, refreshUser }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (context === undefined) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
+  return context;
+}

@@ -7,6 +7,8 @@ import {
 } from 'react-native';
 import { Post } from '../types';
 import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
 
 interface PostCardProps {
   post: Post;
@@ -14,7 +16,9 @@ interface PostCardProps {
 }
 
 export default function PostCard({ post, onLike }: PostCardProps) {
-  const isLiked = post.likedBy.includes('current'); // Simplified for demo - using current user ID
+  const { theme } = useTheme();
+  const { user } = useAuth();
+  const isLiked = user ? post.likedBy.includes(user.id) : false;
   const formatNetWorth = (amount: number): string => {
     if (amount >= 1000000) {
       return `$${(amount / 1000000).toFixed(2)}M`;
@@ -39,28 +43,28 @@ export default function PostCard({ post, onLike }: PostCardProps) {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { borderBottomColor: theme.colors.border }]}>
       <View style={styles.header}>
-        <View style={styles.avatar}>
+        <View style={[styles.avatar, { backgroundColor: theme.colors.primary }]}>
           <Text style={styles.avatarText}>
             {post.user.displayName.charAt(0).toUpperCase()}
           </Text>
         </View>
         <View style={styles.userInfo}>
           <View style={styles.nameRow}>
-            <Text style={styles.displayName}>{post.user.displayName}</Text>
+            <Text style={[styles.displayName, { color: theme.colors.text }]}>{post.user.displayName}</Text>
             {post.cryptoVerified && (
-              <View style={styles.verifiedBadge}>
+              <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
                 <Text style={styles.verifiedText}>₿</Text>
               </View>
             )}
-            <Text style={styles.username}>@{post.user.username}</Text>
-            <Text style={styles.time}>· {formatTime(post.createdAt)}</Text>
+            <Text style={[styles.username, { color: theme.colors.textSecondary }]}>@{post.user.username}</Text>
+            <Text style={[styles.time, { color: theme.colors.textSecondary }]}>· {formatTime(post.createdAt)}</Text>
           </View>
-          <Text style={styles.netWorth}>{formatNetWorth(post.user.netWorth)}</Text>
+          <Text style={[styles.netWorth, { color: theme.colors.primary }]}>{formatNetWorth(post.user.netWorth)}</Text>
         </View>
       </View>
-      <Text style={styles.content}>{post.content}</Text>
+      <Text style={[styles.content, { color: theme.colors.text }]}>{post.content}</Text>
       <View style={styles.actions}>
         <TouchableOpacity
           style={styles.actionButton}
@@ -69,23 +73,23 @@ export default function PostCard({ post, onLike }: PostCardProps) {
           <Ionicons
             name={isLiked ? 'heart' : 'heart-outline'}
             size={20}
-            color={isLiked ? '#e0245e' : '#666'}
+            color={isLiked ? theme.colors.error : theme.colors.textSecondary}
           />
-          <Text style={[styles.actionText, isLiked && styles.actionTextLiked]}>
+          <Text style={[styles.actionText, { color: theme.colors.textSecondary }, isLiked && { color: theme.colors.error }]}>
             {post.likes}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.actionButton}>
-          <Ionicons name="chatbubble-outline" size={20} color="#666" />
-          <Text style={styles.actionText}>{post.replies.length}</Text>
+          <Ionicons name="chatbubble-outline" size={20} color={theme.colors.textSecondary} />
+          <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>{post.replies.length}</Text>
         </TouchableOpacity>
       </View>
       {post.replies.length > 0 && (
-        <View style={styles.replies}>
+        <View style={[styles.replies, { borderLeftColor: theme.colors.border }]}>
           {post.replies.slice(0, 2).map((reply) => (
             <View key={reply.id} style={styles.reply}>
-              <Text style={styles.replyUsername}>@{reply.user.username}</Text>
-              <Text style={styles.replyContent}>{reply.content}</Text>
+              <Text style={[styles.replyUsername, { color: theme.colors.textSecondary }]}>@{reply.user.username}</Text>
+              <Text style={[styles.replyContent, { color: theme.colors.text }]}>{reply.content}</Text>
             </View>
           ))}
         </View>
@@ -98,7 +102,6 @@ const styles = StyleSheet.create({
   container: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#e1e8ed',
   },
   header: {
     flexDirection: 'row',
@@ -108,7 +111,6 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#1DA1F2',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -129,14 +131,12 @@ const styles = StyleSheet.create({
   displayName: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#000',
     marginRight: 4,
   },
   verifiedBadge: {
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: '#f7931a',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 4,
@@ -148,21 +148,17 @@ const styles = StyleSheet.create({
   },
   username: {
     fontSize: 14,
-    color: '#666',
     marginRight: 4,
   },
   time: {
     fontSize: 14,
-    color: '#666',
   },
   netWorth: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#1DA1F2',
   },
   content: {
     fontSize: 16,
-    color: '#000',
     lineHeight: 24,
     marginBottom: 12,
   },
@@ -177,16 +173,11 @@ const styles = StyleSheet.create({
   },
   actionText: {
     fontSize: 14,
-    color: '#666',
-  },
-  actionTextLiked: {
-    color: '#e0245e',
   },
   replies: {
     marginTop: 12,
     paddingLeft: 60,
     borderLeftWidth: 2,
-    borderLeftColor: '#e1e8ed',
   },
   reply: {
     marginBottom: 8,
@@ -194,12 +185,10 @@ const styles = StyleSheet.create({
   replyUsername: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#666',
     marginBottom: 2,
   },
   replyContent: {
     fontSize: 14,
-    color: '#000',
   },
 });
 

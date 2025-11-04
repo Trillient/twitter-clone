@@ -7,48 +7,84 @@ import {
   TextInput,
   ScrollView,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
-import { mockCurrentUser } from '../utils/mockData';
 import { User } from '../types';
-import { signInWithApple, signInWithGoogle } from '../utils/auth';
+import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
+import { apiClient } from '../utils/api';
 
 export default function AccountScreen() {
-  const [user, setUser] = useState<User | null>(mockCurrentUser);
+  const { theme } = useTheme();
+  const { user, loading, login, signup, logout, refreshUser } = useAuth();
+  const [isSignup, setIsSignup] = useState(false);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
   const [btcAddress, setBtcAddress] = useState('');
   const [showBtcInput, setShowBtcInput] = useState(false);
 
-  const handleAppleSignIn = async () => {
+  const handleAuth = async () => {
+    if (!username.trim() || !password.trim()) {
+      Alert.alert('Error', 'Please fill in all fields');
+      return;
+    }
+
+    if (isSignup && password.length < 6) {
+      Alert.alert('Error', 'Password must be at least 6 characters');
+      return;
+    }
+
     try {
-      const result = await signInWithApple();
-      if (result) {
-        setUser(result);
+      setAuthLoading(true);
+      if (isSignup) {
+        await signup(username, password, displayName || username);
+        Alert.alert('Success', 'Account created successfully!');
+      } else {
+        await login(username, password);
       }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to sign in with Apple');
+      setUsername('');
+      setPassword('');
+      setDisplayName('');
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Authentication failed');
+    } finally {
+      setAuthLoading(false);
     }
   };
 
-  const handleGoogleSignIn = async () => {
-    try {
-      const result = await signInWithGoogle();
-      if (result) {
-        setUser(result);
-      }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to sign in with Google');
-    }
+  const handleLogout = async () => {
+    Alert.alert(
+      'Sign Out',
+      'Are you sure you want to sign out?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign Out',
+          style: 'destructive',
+          onPress: async () => {
+            await logout();
+          },
+        },
+      ]
+    );
   };
 
-  const handleVerifyBTC = () => {
-    if (btcAddress.trim()) {
-      setUser({
-        ...user!,
-        cryptoVerified: true,
-        btcAddress: btcAddress.trim(),
-      });
-      setShowBtcInput(false);
-      setBtcAddress('');
-      Alert.alert('Success', 'BTC address saved. Send BTC to verify.');
+  const handleVerifyBTC = async () => {
+    if (btcAddress.trim() && user) {
+      try {
+        await apiClient.updateUser(user.id, {
+          btcAddress: btcAddress.trim(),
+          cryptoVerified: true,
+        });
+        await refreshUser();
+        setShowBtcInput(false);
+        setBtcAddress('');
+        Alert.alert('Success', 'BTC address saved. Send BTC to verify.');
+      } catch (error) {
+        Alert.alert('Error', 'Failed to save BTC address');
+      }
     }
   };
 
@@ -62,62 +98,137 @@ export default function AccountScreen() {
     return `$${amount.toFixed(2)}`;
   };
 
+  if (loading) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+        <ActivityIndicator size="large" color={theme.colors.primary} />
+      </View>
+    );
+  }
+
   if (!user) {
     return (
-      <View style={styles.container}>
-        <View style={styles.loginContainer}>
-          <Text style={styles.loginTitle}>Sign in to Stackd</Text>
+      <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+        <ScrollView contentContainerStyle={styles.loginContainer}>
+          <Text style={[styles.loginTitle, { color: theme.colors.text }]}>
+            {isSignup ? 'Sign up for Stackd' : 'Sign in to Stackd'}
+          </Text>
+
+          {isSignup && (
+            <TextInput
+              style={[styles.input, {
+                borderColor: theme.colors.inputBorder,
+                backgroundColor: theme.colors.inputBackground,
+                color: theme.colors.text
+              }]}
+              placeholder="Display Name (optional)"
+              value={displayName}
+              onChangeText={setDisplayName}
+              placeholderTextColor={theme.colors.placeholder}
+              autoCapitalize="words"
+            />
+          )}
+
+          <TextInput
+            style={[styles.input, {
+              borderColor: theme.colors.inputBorder,
+              backgroundColor: theme.colors.inputBackground,
+              color: theme.colors.text
+            }]}
+            placeholder="Username"
+            value={username}
+            onChangeText={setUsername}
+            placeholderTextColor={theme.colors.placeholder}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+
+          <TextInput
+            style={[styles.input, {
+              borderColor: theme.colors.inputBorder,
+              backgroundColor: theme.colors.inputBackground,
+              color: theme.colors.text
+            }]}
+            placeholder="Password"
+            value={password}
+            onChangeText={setPassword}
+            placeholderTextColor={theme.colors.placeholder}
+            secureTextEntry
+            autoCapitalize="none"
+          />
+
           <TouchableOpacity
-            style={[styles.signInButton, styles.appleButton]}
-            onPress={handleAppleSignIn}
+            style={[styles.authButton, { backgroundColor: theme.colors.primary }]}
+            onPress={handleAuth}
+            disabled={authLoading}
           >
-            <Text style={styles.signInButtonText}>Sign in with Apple</Text>
+            {authLoading ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.authButtonText}>
+                {isSignup ? 'Sign Up' : 'Sign In'}
+              </Text>
+            )}
           </TouchableOpacity>
+
           <TouchableOpacity
-            style={[styles.signInButton, styles.googleButton]}
-            onPress={handleGoogleSignIn}
+            onPress={() => {
+              setIsSignup(!isSignup);
+              setUsername('');
+              setPassword('');
+              setDisplayName('');
+            }}
+            style={styles.switchAuth}
           >
-            <Text style={styles.signInButtonText}>Sign in with Google</Text>
+            <Text style={[styles.switchAuthText, { color: theme.colors.textSecondary }]}>
+              {isSignup
+                ? 'Already have an account? Sign in'
+                : "Don't have an account? Sign up"}
+            </Text>
           </TouchableOpacity>
-        </View>
+        </ScrollView>
       </View>
     );
   }
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.profileHeader}>
-        <View style={styles.avatar}>
+    <ScrollView style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      <View style={[styles.profileHeader, { borderBottomColor: theme.colors.border }]}>
+        <View style={[styles.avatar, { backgroundColor: theme.colors.primary }]}>
           <Text style={styles.avatarText}>
             {user.displayName.charAt(0).toUpperCase()}
           </Text>
         </View>
-        <Text style={styles.displayName}>{user.displayName}</Text>
-        <Text style={styles.username}>@{user.username}</Text>
-        <View style={styles.netWorthBadge}>
-          <Text style={styles.netWorthText}>
+        <Text style={[styles.displayName, { color: theme.colors.text }]}>{user.displayName}</Text>
+        <Text style={[styles.username, { color: theme.colors.textSecondary }]}>@{user.username}</Text>
+        <View style={[styles.netWorthBadge, { backgroundColor: theme.colors.surface }]}>
+          <Text style={[styles.netWorthText, { color: theme.colors.text }]}>
             {formatNetWorth(user.netWorth)}
           </Text>
         </View>
         {user.cryptoVerified && (
-          <View style={styles.verifiedBadge}>
+          <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
             <Text style={styles.verifiedText}>₿ Verified</Text>
           </View>
         )}
       </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Crypto Verification</Text>
+      <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
+        <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>Crypto Verification</Text>
         {!user.cryptoVerified ? (
           <>
             {showBtcInput ? (
               <View style={styles.btcInputContainer}>
                 <TextInput
-                  style={styles.btcInput}
+                  style={[styles.btcInput, {
+                    borderColor: theme.colors.inputBorder,
+                    backgroundColor: theme.colors.inputBackground,
+                    color: theme.colors.text
+                  }]}
                   placeholder="Enter BTC address"
                   value={btcAddress}
                   onChangeText={setBtcAddress}
-                  placeholderTextColor="#666"
+                  placeholderTextColor={theme.colors.placeholder}
                 />
                 <View style={styles.btcActions}>
                   <TouchableOpacity
@@ -127,22 +238,22 @@ export default function AccountScreen() {
                     }}
                     style={styles.cancelButton}
                   >
-                    <Text style={styles.cancelText}>Cancel</Text>
+                    <Text style={[styles.cancelText, { color: theme.colors.textSecondary }]}>Cancel</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={handleVerifyBTC}
-                    style={styles.verifyButton}
+                    style={[styles.verifyButton, { backgroundColor: theme.colors.primary }]}
                   >
                     <Text style={styles.verifyButtonText}>Save</Text>
                   </TouchableOpacity>
                 </View>
-                <Text style={styles.btcHint}>
+                <Text style={[styles.btcHint, { color: theme.colors.textSecondary }]}>
                   Send BTC to this address to verify your account
                 </Text>
               </View>
             ) : (
               <TouchableOpacity
-                style={styles.verifyButton}
+                style={[styles.verifyButton, { backgroundColor: theme.colors.primary }]}
                 onPress={() => setShowBtcInput(true)}
               >
                 <Text style={styles.verifyButtonText}>Link BTC Address</Text>
@@ -151,19 +262,22 @@ export default function AccountScreen() {
           </>
         ) : (
           <View style={styles.verifiedContainer}>
-            <Text style={styles.verifiedInfo}>
+            <Text style={[styles.verifiedInfo, { color: theme.colors.text }]}>
               BTC Address: {user.btcAddress}
             </Text>
-            <Text style={styles.verifiedHint}>
+            <Text style={[styles.verifiedHint, { color: theme.colors.textSecondary }]}>
               Send BTC to verify your account
             </Text>
           </View>
         )}
       </View>
 
-      <View style={styles.section}>
-        <TouchableOpacity style={styles.logoutButton}>
-          <Text style={styles.logoutText}>Sign Out</Text>
+      <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
+        <TouchableOpacity
+          style={[styles.logoutButton, { borderColor: theme.colors.border }]}
+          onPress={handleLogout}
+        >
+          <Text style={[styles.logoutText, { color: theme.colors.error }]}>Sign Out</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>
@@ -173,49 +287,52 @@ export default function AccountScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
   },
   loginContainer: {
     flex: 1,
     justifyContent: 'center',
-    alignItems: 'center',
     padding: 32,
   },
   loginTitle: {
     fontSize: 24,
     fontWeight: 'bold',
     marginBottom: 32,
-    color: '#000',
+    textAlign: 'center',
   },
-  signInButton: {
-    width: '100%',
+  input: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 16,
+    marginBottom: 16,
+  },
+  authButton: {
     padding: 16,
     borderRadius: 8,
-    marginBottom: 16,
     alignItems: 'center',
+    marginTop: 8,
   },
-  appleButton: {
-    backgroundColor: '#000',
-  },
-  googleButton: {
-    backgroundColor: '#4285f4',
-  },
-  signInButtonText: {
+  authButtonText: {
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
+  },
+  switchAuth: {
+    marginTop: 24,
+    alignItems: 'center',
+  },
+  switchAuthText: {
+    fontSize: 14,
   },
   profileHeader: {
     alignItems: 'center',
     padding: 24,
     borderBottomWidth: 1,
-    borderBottomColor: '#e1e8ed',
   },
   avatar: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#1DA1F2',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 12,
@@ -228,16 +345,13 @@ const styles = StyleSheet.create({
   displayName: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#000',
     marginBottom: 4,
   },
   username: {
     fontSize: 16,
-    color: '#666',
     marginBottom: 12,
   },
   netWorthBadge: {
-    backgroundColor: '#f7f9fa',
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 20,
@@ -246,10 +360,8 @@ const styles = StyleSheet.create({
   netWorthText: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#000',
   },
   verifiedBadge: {
-    backgroundColor: '#f7931a',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
@@ -262,12 +374,10 @@ const styles = StyleSheet.create({
   section: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#e1e8ed',
   },
   sectionTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#000',
     marginBottom: 12,
   },
   btcInputContainer: {
@@ -275,7 +385,6 @@ const styles = StyleSheet.create({
   },
   btcInput: {
     borderWidth: 1,
-    borderColor: '#e1e8ed',
     borderRadius: 8,
     padding: 12,
     fontSize: 16,
@@ -292,11 +401,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   cancelText: {
-    color: '#666',
     fontSize: 16,
   },
   verifyButton: {
-    backgroundColor: '#1DA1F2',
     paddingVertical: 12,
     paddingHorizontal: 24,
     borderRadius: 24,
@@ -309,7 +416,6 @@ const styles = StyleSheet.create({
   },
   btcHint: {
     fontSize: 14,
-    color: '#666',
     marginTop: 8,
   },
   verifiedContainer: {
@@ -317,24 +423,19 @@ const styles = StyleSheet.create({
   },
   verifiedInfo: {
     fontSize: 14,
-    color: '#000',
     marginBottom: 4,
   },
   verifiedHint: {
     fontSize: 12,
-    color: '#666',
   },
   logoutButton: {
     padding: 16,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#e1e8ed',
     borderRadius: 8,
   },
   logoutText: {
-    color: '#e0245e',
     fontSize: 16,
     fontWeight: '600',
   },
 });
-

@@ -7,7 +7,8 @@ import {
 } from 'react-native';
 import { Poll, PollAnswer } from '../types';
 import { Ionicons } from '@expo/vector-icons';
-import { mockUsers, mockCurrentUser } from '../utils/mockData';
+import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
 
 interface PollCardProps {
   poll: Poll;
@@ -15,23 +16,21 @@ interface PollCardProps {
 }
 
 export default function PollCard({ poll, onVote }: PollCardProps) {
+  const { theme } = useTheme();
+  const { user } = useAuth();
   const totalVotes = poll.options.reduce((sum, opt) => sum + opt.votes, 0);
-  const userVotedOption = poll.options.find((opt) =>
-    opt.voters.includes(mockCurrentUser.id)
-  );
+  const userVotedOption = user ? poll.options.find((opt) =>
+    opt.voters.includes(user.id)
+  ) : undefined;
 
   // Calculate average net worth for each option
   const calculateAverageNetWorth = (optionId: string): number => {
     const voters = poll.options.find((opt) => opt.id === optionId)?.voters || [];
     if (voters.length === 0) return 0;
 
-    const voterNetWorths = voters.map((userId) => {
-      const user = mockUsers.find((u) => u.id === userId);
-      return user?.netWorth || 0;
-    });
-
-    const sum = voterNetWorths.reduce((acc, nw) => acc + nw, 0);
-    return sum / voters.length;
+    // Since we don't have all users in context, we'll skip this calculation
+    // or fetch user data if needed
+    return 0;
   };
 
   const formatNetWorth = (amount: number): string => {
@@ -58,64 +57,64 @@ export default function PollCard({ poll, onVote }: PollCardProps) {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { borderBottomColor: theme.colors.border }]}>
       <View style={styles.header}>
-        <View style={styles.avatar}>
+        <View style={[styles.avatar, { backgroundColor: theme.colors.primary }]}>
           <Text style={styles.avatarText}>
             {poll.user.displayName.charAt(0).toUpperCase()}
           </Text>
         </View>
         <View style={styles.userInfo}>
           <View style={styles.nameRow}>
-            <Text style={styles.displayName}>{poll.user.displayName}</Text>
+            <Text style={[styles.displayName, { color: theme.colors.text }]}>{poll.user.displayName}</Text>
             {poll.user.cryptoVerified && (
-              <View style={styles.verifiedBadge}>
+              <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
                 <Text style={styles.verifiedText}>₿</Text>
               </View>
             )}
-            <Text style={styles.username}>@{poll.user.username}</Text>
-            <Text style={styles.time}>· {formatTime(poll.createdAt)}</Text>
+            <Text style={[styles.username, { color: theme.colors.textSecondary }]}>@{poll.user.username}</Text>
+            <Text style={[styles.time, { color: theme.colors.textSecondary }]}>· {formatTime(poll.createdAt)}</Text>
           </View>
-          <Text style={styles.netWorth}>{formatNetWorth(poll.user.netWorth)}</Text>
+          <Text style={[styles.netWorth, { color: theme.colors.primary }]}>{formatNetWorth(poll.user.netWorth)}</Text>
         </View>
       </View>
-      <Text style={styles.question}>{poll.question}</Text>
+      <Text style={[styles.question, { color: theme.colors.text }]}>{poll.question}</Text>
       <View style={styles.options}>
         {poll.options.map((option) => {
           const percentage =
             totalVotes > 0 ? (option.votes / totalVotes) * 100 : 0;
           const avgNetWorth = calculateAverageNetWorth(option.id);
-          const isSelected = option.voters.includes(mockCurrentUser.id);
+          const isSelected = user ? option.voters.includes(user.id) : false;
 
           return (
             <TouchableOpacity
               key={option.id}
               style={[
                 styles.option,
-                isSelected && styles.optionSelected,
+                { borderColor: theme.colors.border },
+                isSelected && { borderColor: theme.colors.primary, backgroundColor: theme.colors.surface },
               ]}
               onPress={() => onVote(poll.id, option.id)}
               disabled={userVotedOption !== undefined}
             >
               <View style={styles.optionContent}>
-                <Text style={styles.optionText}>{option.text}</Text>
+                <Text style={[styles.optionText, { color: theme.colors.text }]}>{option.text}</Text>
                 <View style={styles.optionStats}>
-                  <Text style={styles.optionPercentage}>
+                  <Text style={[styles.optionPercentage, { color: theme.colors.primary }]}>
                     {percentage.toFixed(1)}%
                   </Text>
                   {avgNetWorth > 0 && (
-                    <Text style={styles.optionNetWorth}>
+                    <Text style={[styles.optionNetWorth, { color: theme.colors.textSecondary }]}>
                       Avg: {formatNetWorth(avgNetWorth)}
                     </Text>
                   )}
                 </View>
               </View>
-              <View style={styles.optionBar}>
+              <View style={[styles.optionBar, { backgroundColor: theme.colors.border }]}>
                 <View
                   style={[
                     styles.optionBarFill,
-                    { width: `${percentage}%` },
-                    isSelected && styles.optionBarFillSelected,
+                    { width: `${percentage}%`, backgroundColor: theme.colors.primary },
                   ]}
                 />
               </View>
@@ -123,7 +122,7 @@ export default function PollCard({ poll, onVote }: PollCardProps) {
           );
         })}
       </View>
-      <Text style={styles.voteCount}>
+      <Text style={[styles.voteCount, { color: theme.colors.textSecondary }]}>
         {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'}
       </Text>
     </View>
@@ -134,7 +133,6 @@ const styles = StyleSheet.create({
   container: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#e1e8ed',
   },
   header: {
     flexDirection: 'row',
@@ -144,7 +142,6 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#1DA1F2',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -165,14 +162,12 @@ const styles = StyleSheet.create({
   displayName: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#000',
     marginRight: 4,
   },
   verifiedBadge: {
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: '#f7931a',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 4,
@@ -184,22 +179,18 @@ const styles = StyleSheet.create({
   },
   username: {
     fontSize: 14,
-    color: '#666',
     marginRight: 4,
   },
   time: {
     fontSize: 14,
-    color: '#666',
   },
   netWorth: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#1DA1F2',
   },
   question: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#000',
     marginBottom: 16,
     lineHeight: 26,
   },
@@ -209,15 +200,10 @@ const styles = StyleSheet.create({
   },
   option: {
     borderWidth: 2,
-    borderColor: '#e1e8ed',
     borderRadius: 8,
     padding: 12,
     position: 'relative',
     overflow: 'hidden',
-  },
-  optionSelected: {
-    borderColor: '#1DA1F2',
-    backgroundColor: '#e8f5fe',
   },
   optionContent: {
     flexDirection: 'row',
@@ -228,7 +214,6 @@ const styles = StyleSheet.create({
   optionText: {
     flex: 1,
     fontSize: 16,
-    color: '#000',
     fontWeight: '500',
   },
   optionStats: {
@@ -237,29 +222,21 @@ const styles = StyleSheet.create({
   optionPercentage: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#1DA1F2',
   },
   optionNetWorth: {
     fontSize: 12,
-    color: '#666',
     marginTop: 2,
   },
   optionBar: {
     height: 4,
-    backgroundColor: '#e1e8ed',
     borderRadius: 2,
     overflow: 'hidden',
   },
   optionBarFill: {
     height: '100%',
-    backgroundColor: '#1DA1F2',
-  },
-  optionBarFillSelected: {
-    backgroundColor: '#1DA1F2',
   },
   voteCount: {
     fontSize: 14,
-    color: '#666',
     marginTop: 8,
   },
 });

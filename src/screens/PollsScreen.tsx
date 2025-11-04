@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -6,63 +6,87 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
+  Alert,
 } from 'react-native';
 import PollCard from '../components/PollCard';
 import { Poll } from '../types';
-import { mockPolls, mockCurrentUser } from '../utils/mockData';
+import { useTheme } from '../contexts/ThemeContext';
+import { useAuth } from '../contexts/AuthContext';
+import { apiClient } from '../utils/api';
 
 export default function PollsScreen() {
-  const [polls, setPolls] = useState<Poll[]>(mockPolls);
+  const { theme } = useTheme();
+  const { user } = useAuth();
+  const [polls, setPolls] = useState<Poll[]>([]);
   const [showComposer, setShowComposer] = useState(false);
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState(['', '']);
+  const [loading, setLoading] = useState(true);
 
-  const handleVote = (pollId: string, optionId: string) => {
-    setPolls((prevPolls) =>
-      prevPolls.map((poll) => {
-        if (poll.id === pollId) {
-          const updatedOptions = poll.options.map((opt) => {
-            if (opt.id === optionId) {
-              const alreadyVoted = opt.voters.includes(mockCurrentUser.id);
-              return {
-                ...opt,
-                votes: alreadyVoted ? opt.votes - 1 : opt.votes + 1,
-                voters: alreadyVoted
-                  ? opt.voters.filter((id) => id !== mockCurrentUser.id)
-                  : [...opt.voters, mockCurrentUser.id],
-              };
-            }
-            return {
-              ...opt,
-              voters: opt.voters.filter((id) => id !== mockCurrentUser.id),
-            };
-          });
-          return { ...poll, options: updatedOptions };
-        }
-        return poll;
-      })
-    );
+  useEffect(() => {
+    loadPolls();
+  }, []);
+
+  const loadPolls = async () => {
+    try {
+      setLoading(true);
+      const fetchedPolls = await apiClient.getPolls();
+      const transformedPolls: Poll[] = fetchedPolls.map((p: any) => ({
+        id: p.id,
+        userId: p.userId,
+        user: p.user,
+        question: p.question,
+        options: p.options,
+        createdAt: new Date(p.createdAt),
+        expiresAt: p.expiresAt ? new Date(p.expiresAt) : undefined,
+      }));
+      setPolls(transformedPolls);
+    } catch (error) {
+      console.error('Error loading polls:', error);
+      Alert.alert('Error', 'Failed to load polls');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleCreatePoll = () => {
+  const handleVote = async (pollId: string, optionId: string) => {
+    if (!user) return;
+    
+    try {
+      await apiClient.votePoll(pollId, optionId, user.id);
+      // Reload polls to get updated vote counts
+      loadPolls();
+    } catch (error) {
+      console.error('Error voting on poll:', error);
+      Alert.alert('Error', 'Failed to vote on poll');
+    }
+  };
+
+  const handleCreatePoll = async () => {
+    if (!user) return;
+    
     if (question.trim() && options.every((opt) => opt.trim())) {
-      const newPoll: Poll = {
-        id: Date.now().toString(),
-        userId: mockCurrentUser.id,
-        user: mockCurrentUser,
-        question,
-        options: options.map((opt, idx) => ({
-          id: `option-${idx}`,
-          text: opt,
-          votes: 0,
-          voters: [],
-        })),
-        createdAt: new Date(),
-      };
-      setPolls([newPoll, ...polls]);
-      setQuestion('');
-      setOptions(['', '']);
-      setShowComposer(false);
+      try {
+        const pollId = Date.now().toString();
+        await apiClient.createPoll({
+          id: pollId,
+          userId: user.id,
+          question,
+          options: options.map((opt, idx) => ({
+            id: `option-${pollId}-${idx}`,
+            text: opt,
+          })),
+        });
+        
+        // Reload polls
+        loadPolls();
+        setQuestion('');
+        setOptions(['', '']);
+        setShowComposer(false);
+      } catch (error) {
+        console.error('Error creating poll:', error);
+        Alert.alert('Error', 'Failed to create poll');
+      }
     }
   };
 
@@ -71,26 +95,34 @@ export default function PollsScreen() {
   );
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <FlatList
         data={polls}
         renderItem={renderPoll}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={
-          <View style={styles.composer}>
+          <View style={[styles.composer, { borderBottomColor: theme.colors.border }]}>
             {showComposer ? (
               <>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, { 
+                    borderColor: theme.colors.inputBorder, 
+                    backgroundColor: theme.colors.inputBackground,
+                    color: theme.colors.text
+                  }]}
                   placeholder="Ask a question..."
                   value={question}
                   onChangeText={setQuestion}
-                  placeholderTextColor="#666"
+                  placeholderTextColor={theme.colors.placeholder}
                 />
                 {options.map((opt, idx) => (
                   <TextInput
                     key={idx}
-                    style={styles.input}
+                    style={[styles.input, { 
+                      borderColor: theme.colors.inputBorder, 
+                      backgroundColor: theme.colors.inputBackground,
+                      color: theme.colors.text
+                    }]}
                     placeholder={`Option ${idx + 1}`}
                     value={opt}
                     onChangeText={(text) => {
@@ -98,14 +130,14 @@ export default function PollsScreen() {
                       newOptions[idx] = text;
                       setOptions(newOptions);
                     }}
-                    placeholderTextColor="#666"
+                    placeholderTextColor={theme.colors.placeholder}
                   />
                 ))}
                 <TouchableOpacity
                   onPress={() => setOptions([...options, ''])}
                   style={styles.addOptionButton}
                 >
-                  <Text style={styles.addOptionText}>+ Add Option</Text>
+                  <Text style={[styles.addOptionText, { color: theme.colors.primary }]}>+ Add Option</Text>
                 </TouchableOpacity>
                 <View style={styles.composerActions}>
                   <TouchableOpacity
@@ -116,11 +148,11 @@ export default function PollsScreen() {
                     }}
                     style={styles.cancelButton}
                   >
-                    <Text style={styles.cancelText}>Cancel</Text>
+                    <Text style={[styles.cancelText, { color: theme.colors.textSecondary }]}>Cancel</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={handleCreatePoll}
-                    style={styles.postButton}
+                    style={[styles.postButton, { backgroundColor: theme.colors.primary }]}
                   >
                     <Text style={styles.postButtonText}>Create Poll</Text>
                   </TouchableOpacity>
@@ -129,9 +161,9 @@ export default function PollsScreen() {
             ) : (
               <TouchableOpacity
                 onPress={() => setShowComposer(true)}
-                style={styles.composerTrigger}
+                style={[styles.composerTrigger, { backgroundColor: theme.colors.inputBackground }]}
               >
-                <Text style={styles.composerTriggerText}>Create a poll</Text>
+                <Text style={[styles.composerTriggerText, { color: theme.colors.placeholder }]}>Create a poll</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -144,26 +176,21 @@ export default function PollsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
   },
   composer: {
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#e1e8ed',
   },
   composerTrigger: {
     padding: 12,
-    backgroundColor: '#f7f9fa',
     borderRadius: 24,
   },
   composerTriggerText: {
-    color: '#666',
     fontSize: 16,
     textAlign: 'center',
   },
   input: {
     borderWidth: 1,
-    borderColor: '#e1e8ed',
     borderRadius: 8,
     padding: 12,
     fontSize: 16,
@@ -174,7 +201,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   addOptionText: {
-    color: '#1DA1F2',
     fontSize: 16,
   },
   composerActions: {
@@ -188,11 +214,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   cancelText: {
-    color: '#666',
     fontSize: 16,
   },
   postButton: {
-    backgroundColor: '#1DA1F2',
     paddingVertical: 8,
     paddingHorizontal: 24,
     borderRadius: 24,
