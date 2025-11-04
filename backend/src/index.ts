@@ -34,8 +34,6 @@ const pool: Pool = createPool();
     );
 
     if ((columns as any[]).length === 0) {
-      console.log('Running migration: Adding password_hash column...');
-      
       // Add password_hash column (nullable first)
       await pool.execute(
         `ALTER TABLE users 
@@ -47,8 +45,6 @@ const pool: Pool = createPool();
         `ALTER TABLE users 
          MODIFY COLUMN password_hash VARCHAR(255) NOT NULL DEFAULT ''`
       );
-
-      console.log('Migration completed successfully!');
     }
 
     // Fix expires_at column in polls table to allow NULL
@@ -64,18 +60,14 @@ const pool: Pool = createPool();
     if ((pollsColumns as any[]).length > 0) {
       const column = (pollsColumns as any[])[0];
       if (column.IS_NULLABLE === 'NO') {
-        console.log('Running migration: Making expires_at nullable...');
         await pool.execute(
           `ALTER TABLE polls 
            MODIFY COLUMN expires_at TIMESTAMP NULL`
         );
-        console.log('expires_at migration completed!');
       }
     }
   } catch (error: any) {
-    if (error.code === 'ER_DUP_FIELDNAME') {
-      console.log('password_hash column already exists.');
-    } else {
+    if (error.code !== 'ER_DUP_FIELDNAME') {
       console.error('Migration error:', error);
     }
   }

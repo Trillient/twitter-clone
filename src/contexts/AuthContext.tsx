@@ -9,6 +9,7 @@ interface AuthContextType {
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
   signup: (username: string, password: string, displayName?: string) => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -77,6 +78,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const loginWithGoogle = async () => {
+    try {
+      const { signInWithGoogle } = await import('../utils/auth');
+      const googleResult = await signInWithGoogle();
+      
+      if (!googleResult) {
+        throw new Error('Google sign-in was cancelled');
+      }
+
+      const response = await apiClient.loginWithGoogle(googleResult.idToken);
+      await AsyncStorage.setItem(TOKEN_KEY, response.token);
+      await AsyncStorage.setItem(USER_KEY, JSON.stringify(response.user));
+      setToken(response.token);
+      setUser(response.user);
+      apiClient.setToken(response.token);
+    } catch (error: any) {
+      throw new Error(error.message || 'Google sign-in failed');
+    }
+  };
+
   const logout = async () => {
     await AsyncStorage.removeItem(TOKEN_KEY);
     await AsyncStorage.removeItem(USER_KEY);
@@ -96,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, signup, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, token, loading, login, signup, loginWithGoogle, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -60,6 +60,13 @@ export class ApiClient {
     return this.request<any>('/auth/me');
   }
 
+  async loginWithGoogle(idToken: string) {
+    return this.request<any>('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ idToken }),
+    });
+  }
+
   // Users
   async getUsers() {
     return this.request<any[]>('/users');

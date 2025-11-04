@@ -16,7 +16,7 @@ import { apiClient } from '../utils/api';
 
 export default function AccountScreen() {
   const { theme } = useTheme();
-  const { user, loading, login, signup, logout, refreshUser } = useAuth();
+  const { user, loading, login, signup, loginWithGoogle, logout, refreshUser } = useAuth();
   const [isSignup, setIsSignup] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -168,6 +168,36 @@ export default function AccountScreen() {
               <Text style={styles.authButtonText}>
                 {isSignup ? 'Sign Up' : 'Sign In'}
               </Text>
+            )}
+          </TouchableOpacity>
+
+          <View style={styles.dividerContainer}>
+            <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+            <Text style={[styles.dividerText, { color: theme.colors.textSecondary }]}>OR</Text>
+            <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+          </View>
+
+          <TouchableOpacity
+            style={[styles.googleButton, { backgroundColor: '#fff', borderColor: theme.colors.border }]}
+            onPress={async () => {
+              try {
+                setAuthLoading(true);
+                await loginWithGoogle();
+              } catch (error: any) {
+                Alert.alert('Error', error.message || 'Google sign-in failed');
+              } finally {
+                setAuthLoading(false);
+              }
+            }}
+            disabled={authLoading}
+          >
+            {authLoading ? (
+              <ActivityIndicator color="#4285F4" />
+            ) : (
+              <>
+                <Text style={styles.googleIcon}>G</Text>
+                <Text style={styles.googleButtonText}>Continue with Google</Text>
+              </>
             )}
           </TouchableOpacity>
 
@@ -323,6 +353,39 @@ const styles = StyleSheet.create({
   },
   switchAuthText: {
     fontSize: 14,
+  },
+  dividerContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 24,
+  },
+  divider: {
+    flex: 1,
+    height: 1,
+  },
+  dividerText: {
+    marginHorizontal: 16,
+    fontSize: 14,
+  },
+  googleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  googleIcon: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#4285F4',
+    marginRight: 12,
+  },
+  googleButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
   },
   profileHeader: {
     alignItems: 'center',

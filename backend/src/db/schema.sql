@@ -5,8 +5,10 @@ USE stackd_db;
 CREATE TABLE IF NOT EXISTS users (
   id VARCHAR(36) PRIMARY KEY,
   username VARCHAR(50) UNIQUE NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
+  password_hash VARCHAR(255),
   display_name VARCHAR(100) NOT NULL,
+  email VARCHAR(255),
+  google_id VARCHAR(255) UNIQUE,
   avatar VARCHAR(255),
   net_worth DECIMAL(15, 2) DEFAULT 0,
   crypto_verified BOOLEAN DEFAULT FALSE,
@@ -14,7 +16,9 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_net_worth (net_worth DESC),
-  INDEX idx_username (username)
+  INDEX idx_username (username),
+  INDEX idx_google_id (google_id),
+  INDEX idx_email (email)
 );
 
 -- Posts table
