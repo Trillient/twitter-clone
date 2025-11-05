@@ -52,7 +52,7 @@ export interface Message {
   receiverId: string;
   content: string;
   createdAt: Date;
-  read: boolean;
+  seen: boolean;
   sender: User;
 }
 

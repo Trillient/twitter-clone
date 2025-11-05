@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Image,
 } from 'react-native';
 import { Post } from '../types';
 import { Ionicons } from '@expo/vector-icons';
@@ -52,9 +53,13 @@ export default function PostCard({ post, onLike, onPress, onUserPress }: PostCar
       disabled={!onPress}
     >
       <View style={styles.header}>
-        <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-          <Ionicons name="person" size={20} color="#fff" />
-        </View>
+        {post.user.avatar ? (
+          <Image source={{ uri: post.user.avatar }} style={styles.avatar} />
+        ) : (
+          <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+            <Ionicons name="person" size={20} color="#fff" />
+          </View>
+        )}
         <View style={styles.userInfo}>
           <View style={styles.nameRow}>
             <TouchableOpacity onPress={() => onUserPress?.(post.user.id)}>

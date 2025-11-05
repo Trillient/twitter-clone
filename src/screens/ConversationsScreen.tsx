@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  Image,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -90,9 +91,13 @@ export default function ConversationsScreen() {
             style={[styles.conversationItem, { borderBottomColor: theme.colors.border }]}
             onPress={() => handleConversationPress(item)}
           >
-            <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-              <Ionicons name="person" size={20} color="#fff" />
-            </View>
+            {item.user.avatar ? (
+              <Image source={{ uri: item.user.avatar }} style={styles.avatar} />
+            ) : (
+              <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+                <Ionicons name="person" size={20} color="#fff" />
+              </View>
+            )}
             <View style={styles.conversationContent}>
               <View style={styles.conversationHeader}>
                 <Text style={[styles.userName, { color: theme.colors.text }]}>

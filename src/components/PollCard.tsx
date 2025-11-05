@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Image,
 } from 'react-native';
 import { Poll, PollAnswer } from '../types';
 import { Ionicons } from '@expo/vector-icons';
@@ -59,9 +60,13 @@ export default function PollCard({ poll, onVote }: PollCardProps) {
   return (
     <View style={[styles.container, { borderBottomColor: theme.colors.border }]}>
       <View style={styles.header}>
-        <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-          <Ionicons name="person" size={20} color="#fff" />
-        </View>
+        {poll.user.avatar ? (
+          <Image source={{ uri: poll.user.avatar }} style={styles.avatar} />
+        ) : (
+          <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+            <Ionicons name="person" size={20} color="#fff" />
+          </View>
+        )}
         <View style={styles.userInfo}>
           <View style={styles.nameRow}>
             <Text style={[styles.displayName, { color: theme.colors.text }]}>{poll.user.displayName}</Text>

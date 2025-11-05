@@ -41,7 +41,7 @@ router.get('/conversations/:userId', async (req, res) => {
         
         // Get last message
         const [lastMessageRows] = await pool.execute(`
-          SELECT content, created_at, \`read\`
+          SELECT content, created_at, seen
           FROM messages
           WHERE (sender_id = ? AND receiver_id = ?) 
              OR (sender_id = ? AND receiver_id = ?)
@@ -53,7 +53,7 @@ router.get('/conversations/:userId', async (req, res) => {
         const [unreadRows] = await pool.execute(`
           SELECT COUNT(*) as count
           FROM messages
-          WHERE sender_id = ? AND receiver_id = ? AND \`read\` = FALSE
+          WHERE sender_id = ? AND receiver_id = ? AND seen = FALSE
         `, [otherUserId, userId]);
         
         const lastMessage = (lastMessageRows as any[])[0];
@@ -104,7 +104,7 @@ router.get('/:userId/:otherUserId', async (req, res) => {
         m.sender_id,
         m.receiver_id,
         m.content,
-        m.\`read\` as is_read,
+        m.seen as is_seen,
         m.created_at,
         u.username,
         u.display_name,
@@ -119,11 +119,11 @@ router.get('/:userId/:otherUserId', async (req, res) => {
       ORDER BY m.created_at ASC
     `, [userId, otherUserId, otherUserId, userId]);
     
-    // Mark messages as read
+    // Mark messages as seen
     await pool.execute(`
       UPDATE messages 
-      SET \`read\` = TRUE 
-      WHERE sender_id = ? AND receiver_id = ? AND \`read\` = FALSE
+      SET seen = TRUE 
+      WHERE sender_id = ? AND receiver_id = ? AND seen = FALSE
     `, [otherUserId, userId]);
     
     const messages = (rows as any[]).map(msg => ({
@@ -132,7 +132,7 @@ router.get('/:userId/:otherUserId', async (req, res) => {
       receiverId: msg.receiver_id,
       content: msg.content,
       createdAt: msg.created_at,
-      read: Boolean(msg.is_read),
+      seen: Boolean(msg.is_seen),
       sender: {
         id: msg.sender_id,
         username: msg.username,
@@ -174,7 +174,7 @@ router.post('/', async (req, res) => {
         m.sender_id,
         m.receiver_id,
         m.content,
-        m.\`read\` as is_read,
+        m.seen as is_seen,
         m.created_at,
         u.username,
         u.display_name,
@@ -195,7 +195,7 @@ router.post('/', async (req, res) => {
       receiverId: message.receiver_id,
       content: message.content,
       createdAt: message.created_at,
-      read: Boolean(message.is_read),
+      seen: Boolean(message.is_seen),
       sender: {
         id: message.sender_id,
         username: message.username,

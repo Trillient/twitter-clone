@@ -8,6 +8,7 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
+  Image,
 } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -202,9 +203,13 @@ export default function PostDetailScreen() {
         {/* Main Post */}
         <View style={[styles.postContainer, { borderBottomColor: theme.colors.border }]}>
           <View style={styles.header}>
-            <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-              <Ionicons name="person" size={20} color="#fff" />
-            </View>
+            {post.user.avatar ? (
+              <Image source={{ uri: post.user.avatar }} style={styles.avatar} />
+            ) : (
+              <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+                <Ionicons name="person" size={20} color="#fff" />
+              </View>
+            )}
             <View style={styles.userInfo}>
               <View style={styles.nameRow}>
                 <Text style={[styles.displayName, { color: theme.colors.text }]}>

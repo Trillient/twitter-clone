@@ -10,9 +10,11 @@ import {
   ActivityIndicator,
   FlatList,
   Platform,
+  Image,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { Post } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -43,12 +45,25 @@ export default function AccountScreen() {
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [authenticating, setAuthenticating] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   useEffect(() => {
     if (user) {
       loadData();
     }
   }, [user, activeTab]);
+
+  useEffect(() => {
+    // Request permissions for image picker
+    (async () => {
+      if (Platform.OS !== 'web') {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permission needed', 'Sorry, we need camera roll permissions to upload profile pictures!');
+        }
+      }
+    })();
+  }, []);
 
   const loadData = async () => {
     if (!user) return;
@@ -281,6 +296,39 @@ export default function AccountScreen() {
     return replyPosts;
   };
 
+  const handlePickImage = async () => {
+    if (!user) return;
+
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        setUploadingAvatar(true);
+        const response = await apiClient.uploadAvatar(user.id, result.assets[0].uri);
+        
+        // Update user immediately with the response data
+        if (response.user) {
+          await refreshUser();
+        } else {
+          // Fallback: refresh from server
+          await refreshUser();
+        }
+        
+        Alert.alert('Success', 'Profile picture updated!');
+      }
+    } catch (error: any) {
+      console.error('Error uploading avatar:', error);
+      Alert.alert('Error', error.message || 'Failed to upload profile picture');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
   if (!user) {
     return (
       <ScrollView style={[styles.container, { backgroundColor: theme.colors.background }]}>
@@ -397,9 +445,26 @@ export default function AccountScreen() {
       {/* Compact Profile Header */}
       <View style={[styles.profileHeader, { borderBottomColor: theme.colors.border }]}>
         <View style={styles.profileTop}>
-          <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-            <Ionicons name="person" size={24} color="#fff" />
-          </View>
+          <TouchableOpacity
+            onPress={handlePickImage}
+            disabled={uploadingAvatar}
+            style={styles.avatarContainer}
+          >
+            {uploadingAvatar ? (
+              <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+                <ActivityIndicator color="#fff" size="small" />
+              </View>
+            ) : user.avatar ? (
+              <Image source={{ uri: user.avatar }} style={styles.avatar} />
+            ) : (
+              <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+                <Ionicons name="person" size={24} color="#fff" />
+              </View>
+            )}
+            <View style={[styles.avatarEditBadge, { backgroundColor: theme.colors.primary }]}>
+              <Ionicons name="camera" size={12} color="#fff" />
+            </View>
+          </TouchableOpacity>
           <View style={styles.profileInfo}>
             {editingName ? (
               <View style={styles.editRow}>
@@ -596,13 +661,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
   },
+  avatarContainer: {
+    position: 'relative',
+    marginRight: 12,
+  },
   avatar: {
     width: 60,
     height: 60,
     borderRadius: 30,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    backgroundColor: '#888',
+  },
+  avatarEditBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#fff',
   },
   profileInfo: {
     flex: 1,

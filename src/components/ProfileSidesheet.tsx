@@ -7,6 +7,7 @@ import {
   Modal,
   ScrollView,
   Animated,
+  Image,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -80,9 +81,13 @@ export default function ProfileSidesheet({ visible, onClose }: ProfileSidesheetP
               >
                 <Ionicons name="close" size={24} color={theme.colors.text} />
               </TouchableOpacity>
-              <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-                <Ionicons name="person" size={32} color="#fff" />
-              </View>
+              {user?.avatar ? (
+                <Image source={{ uri: user.avatar }} style={styles.avatar} />
+              ) : (
+                <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+                  <Ionicons name="person" size={32} color="#fff" />
+                </View>
+              )}
               {user && (
                 <>
                   <Text style={[styles.displayName, { color: theme.colors.text }]}>

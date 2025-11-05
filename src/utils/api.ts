@@ -1,6 +1,8 @@
-const API_BASE_URL = __DEV__ 
-  ? 'http://localhost:3000/api' 
-  : 'https://api.stackd.com/api'; // Update with your production URL
+// const API_BASE_URL = __DEV__ 
+//   ? 'http://localhost:3000/api' 
+//   : 'https://stackd-backend.fly.dev/api';
+
+const API_BASE_URL = 'https://stackd-backend.fly.dev/api';
 
 export class ApiClient {
   private baseUrl: string;
@@ -19,9 +21,9 @@ export class ApiClient {
     options: RequestInit = {}
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
-    const headers: HeadersInit = {
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      ...options.headers,
+      ...(options.headers as Record<string, string>),
     };
 
     if (this.token) {
@@ -215,6 +217,36 @@ export class ApiClient {
       method: 'POST',
       body: JSON.stringify({ optionId, userId }),
     });
+  }
+
+  // Uploads
+  async uploadAvatar(userId: string, imageUri: string): Promise<{ success: boolean; avatar: string; user?: any }> {
+    const formData = new FormData();
+    formData.append('avatar', {
+      uri: imageUri,
+      type: 'image/jpeg',
+      name: 'avatar.jpg',
+    } as any);
+
+    const url = `${this.baseUrl}/upload/${userId}/avatar`;
+    const headers: Record<string, string> = {};
+
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ error: response.statusText }));
+      throw new Error(errorData.error || `API error: ${response.statusText}`);
+    }
+
+    return response.json();
   }
 }
 

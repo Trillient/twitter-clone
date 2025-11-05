@@ -65,7 +65,7 @@ export default function ChatScreen() {
         receiverId: m.receiverId,
         content: m.content,
         createdAt: new Date(m.createdAt),
-        read: m.read,
+        seen: m.seen,
         sender: m.sender,
       }));
       setMessages(transformedMessages);
@@ -89,7 +89,7 @@ export default function ChatScreen() {
         receiverId: message.receiverId,
         content: message.content,
         createdAt: new Date(message.createdAt),
-        read: message.read,
+        seen: message.seen,
         sender: message.sender,
       }]);
       setMessageText('');

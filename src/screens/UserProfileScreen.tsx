@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   FlatList,
   Alert,
+  Image,
 } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -198,9 +199,13 @@ export default function UserProfileScreen() {
       {/* Compact Profile Header */}
       <View style={[styles.profileHeader, { borderBottomColor: theme.colors.border }]}>
         <View style={styles.profileTop}>
-          <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-            <Ionicons name="person" size={24} color="#fff" />
-          </View>
+          {user.avatar ? (
+            <Image source={{ uri: user.avatar }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+              <Ionicons name="person" size={24} color="#fff" />
+            </View>
+          )}
           <View style={styles.profileInfo}>
             <Text style={[styles.displayName, { color: theme.colors.text }]}>
               {user.displayName}

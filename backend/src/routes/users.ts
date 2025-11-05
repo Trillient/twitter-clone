@@ -89,7 +89,7 @@ router.get('/:id/posts', async (req, res) => {
       LEFT JOIN post_likes pl ON p.id = pl.post_id
       LEFT JOIN posts r ON r.parent_id = p.id
       WHERE p.user_id = ? AND p.parent_id IS NULL
-      GROUP BY p.id
+      GROUP BY p.id, p.image_url
       ORDER BY p.created_at DESC
     `, [req.params.id]);
 
@@ -106,6 +106,7 @@ router.get('/:id/posts', async (req, res) => {
         btcAddress: post.btc_address,
       },
       content: post.content,
+      imageUrl: post.image_url || null,
       createdAt: post.created_at,
       likes: post.likes || 0,
       likedBy: post.liked_by ? post.liked_by.split(',') : [],
@@ -143,7 +144,7 @@ router.get('/:id/liked-posts', async (req, res) => {
       LEFT JOIN post_likes pl2 ON p.id = pl2.post_id
       LEFT JOIN posts r ON r.parent_id = p.id
       WHERE p.parent_id IS NULL
-      GROUP BY p.id
+      GROUP BY p.id, p.image_url
       ORDER BY liked_at DESC
     `, [req.params.id]);
 
@@ -160,6 +161,7 @@ router.get('/:id/liked-posts', async (req, res) => {
         btcAddress: post.btc_address,
       },
       content: post.content,
+      imageUrl: post.image_url || null,
       createdAt: post.created_at,
       likes: post.likes || 0,
       likedBy: post.liked_by ? post.liked_by.split(',') : [],
@@ -196,7 +198,7 @@ router.get('/:id/replies', async (req, res) => {
       LEFT JOIN post_likes pl ON p.id = pl.post_id
       LEFT JOIN posts r ON r.parent_id = p.id
       WHERE p.parent_id IS NULL
-      GROUP BY p.id
+      GROUP BY p.id, p.image_url
       ORDER BY MAX(rp.created_at) DESC
     `, [req.params.id]);
 
@@ -213,6 +215,7 @@ router.get('/:id/replies', async (req, res) => {
         btcAddress: post.btc_address,
       },
       content: post.content,
+      imageUrl: post.image_url || null,
       createdAt: post.created_at,
       likes: post.likes || 0,
       likedBy: post.liked_by ? post.liked_by.split(',') : [],

@@ -7,6 +7,7 @@ import {
   TextInput,
   Alert,
   ScrollView,
+  Image,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -152,9 +153,13 @@ export default function CreatePostScreen() {
         {mode === 'post' ? (
           <View style={styles.composer}>
             <View style={styles.composerHeader}>
-              <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-                <Ionicons name="person" size={20} color="#fff" />
-              </View>
+              {user.avatar ? (
+                <Image source={{ uri: user.avatar }} style={styles.avatar} />
+              ) : (
+                <View style={[styles.avatar, { backgroundColor: '#888' }]}>
+                  <Ionicons name="person" size={20} color="#fff" />
+                </View>
+              )}
               <View style={styles.composerContent}>
                 <TextInput
                   style={[styles.input, { 

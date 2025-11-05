@@ -1,9 +1,27 @@
 import express, { Router } from 'express';
+import multer from 'multer';
 import { Pool } from 'mysql2/promise';
 import { createPool } from '../db/connection';
+import { uploadFile, deleteFile, extractObjectNameFromUrl } from '../utils/storage';
 
 const router: Router = express.Router();
 const pool: Pool = createPool();
+
+// Configure multer for memory storage
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB limit
+  },
+  fileFilter: (req, file, cb) => {
+    // Accept only image files
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only image files are allowed'));
+    }
+  },
+});
 
 // Get all posts
 router.get('/', async (req, res) => {
@@ -25,7 +43,7 @@ router.get('/', async (req, res) => {
       LEFT JOIN post_likes pl ON p.id = pl.post_id
       LEFT JOIN posts r ON r.parent_id = p.id
       WHERE p.parent_id IS NULL
-      GROUP BY p.id
+      GROUP BY p.id, p.image_url
       ORDER BY p.created_at DESC
     `);
     
@@ -42,6 +60,7 @@ router.get('/', async (req, res) => {
         btcAddress: post.btc_address,
       },
       content: post.content,
+      imageUrl: post.image_url || null,
       createdAt: post.created_at,
       likes: post.likes || 0,
       likedBy: post.liked_by ? post.liked_by.split(',') : [],
@@ -97,6 +116,7 @@ router.get('/:id', async (req, res) => {
         btcAddress: post.btc_address,
       },
       content: post.content,
+      imageUrl: post.image_url || null,
       createdAt: post.created_at,
       likes: post.likes || 0,
       likedBy: post.liked_by ? post.liked_by.split(',') : [],
@@ -110,7 +130,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // Create post
-router.post('/', async (req, res) => {
+router.post('/', upload.single('image'), async (req, res) => {
   try {
     const { id, userId, content, parentId } = req.body;
     
@@ -128,14 +148,20 @@ router.post('/', async (req, res) => {
       );
     }
     
+    // Upload image if provided
+    let imageUrl = null;
+    if (req.file) {
+      imageUrl = await uploadFile(req.file, 'posts');
+    }
+    
     await pool.execute(
-      'INSERT INTO posts (id, user_id, content, parent_id) VALUES (?, ?, ?, ?)',
-      [id, userId, content, parentId || null]
+      'INSERT INTO posts (id, user_id, content, image_url, parent_id) VALUES (?, ?, ?, ?, ?)',
+      [id, userId, content, imageUrl, parentId || null]
     );
-    res.status(201).json({ success: true });
-  } catch (error) {
+    res.status(201).json({ success: true, imageUrl });
+  } catch (error: any) {
     console.error('Error creating post:', error);
-    res.status(500).json({ error: 'Failed to create post' });
+    res.status(500).json({ error: error.message || 'Failed to create post' });
   }
 });
 
@@ -174,6 +200,7 @@ router.get('/:id/replies', async (req, res) => {
         btcAddress: post.btc_address,
       },
       content: post.content,
+      imageUrl: post.image_url || null,
       createdAt: post.created_at,
       likes: post.likes || 0,
       likedBy: post.liked_by ? post.liked_by.split(',') : [],
@@ -249,6 +276,7 @@ router.get('/:id/full', async (req, res) => {
         btcAddress: r.btc_address,
       },
       content: r.content,
+      imageUrl: r.image_url || null,
       createdAt: r.created_at,
       likes: r.likes || 0,
       likedBy: r.liked_by ? r.liked_by.split(',') : [],
@@ -269,6 +297,7 @@ router.get('/:id/full', async (req, res) => {
         btcAddress: post.btc_address,
       },
       content: post.content,
+      imageUrl: post.image_url || null,
       createdAt: post.created_at,
       likes: post.likes || 0,
       likedBy: post.liked_by ? post.liked_by.split(',') : [],
