@@ -109,8 +109,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshUser = async () => {
     try {
       const response = await apiClient.getCurrentUser();
-      setUser(response.user);
-      await AsyncStorage.setItem(USER_KEY, JSON.stringify(response.user));
+      const userData = response.user;
+      
+      // If user has BTC address, update net worth
+      if (userData.btcAddress && userData.cryptoVerified) {
+        try {
+          const { calculateNetWorthFromBTC } = await import('../utils/bitcoin');
+          const netWorth = await calculateNetWorthFromBTC(userData.btcAddress);
+          // Update user net worth if it changed
+          if (Math.abs(netWorth - (userData.netWorth || 0)) > 0.01) {
+            await apiClient.updateUser(userData.id, { netWorth });
+            // Refresh user data after update
+            const updatedResponse = await apiClient.getCurrentUser();
+            setUser(updatedResponse.user);
+            await AsyncStorage.setItem(USER_KEY, JSON.stringify(updatedResponse.user));
+            return;
+          }
+        } catch (error) {
+          console.error('Error updating net worth from BTC:', error);
+          // Continue with existing user data if BTC update fails
+        }
+      }
+      
+      setUser(userData);
+      await AsyncStorage.setItem(USER_KEY, JSON.stringify(userData));
     } catch (error) {
       throw error;
     }

@@ -154,6 +154,34 @@ export default function UserProfileScreen() {
     navigation.navigate('PostDetail' as never, { postId } as never);
   };
 
+  const handleDelete = async (postId: string) => {
+    if (!currentUser) return;
+
+    Alert.alert(
+      'Delete Post',
+      'Are you sure you want to delete this post? This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await apiClient.deletePost(postId, currentUser.id);
+              // Remove post from lists
+              setPosts((prevPosts) => prevPosts.filter((post) => post.id !== postId));
+              setLikedPosts((prevPosts) => prevPosts.filter((post) => post.id !== postId));
+              setReplyPosts((prevPosts) => prevPosts.filter((post) => post.id !== postId));
+            } catch (error: any) {
+              console.error('Error deleting post:', error);
+              Alert.alert('Error', error.message || 'Failed to delete post');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleDM = () => {
     if (!currentUser || !user) return;
     navigation.navigate('Chat' as never, { otherUserId: user.id } as never);
@@ -288,7 +316,8 @@ export default function UserProfileScreen() {
               post={item} 
               onLike={handleLike} 
               onPress={handlePostPress}
-              onUserPress={(userId) => navigation.navigate('UserProfile' as never, { userId } as never)} 
+              onUserPress={(userId) => navigation.navigate('UserProfile' as never, { userId } as never)}
+              onDelete={handleDelete}
             />
           )}
           keyExtractor={(item) => item.id}

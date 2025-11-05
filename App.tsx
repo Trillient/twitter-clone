@@ -5,11 +5,12 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity, Image } from 'react-native';
 
 import { ThemeProvider, useTheme } from './src/contexts/ThemeContext';
 import { AuthProvider, useAuth } from './src/contexts/AuthContext';
 import { ProfileSheetProvider, useProfileSheet } from './src/contexts/ProfileSheetContext';
+import { UnreadCountProvider, useUnreadCount } from './src/contexts/UnreadCountContext';
 import MainFeedScreen from './src/screens/MainFeedScreen';
 import PollsScreen from './src/screens/PollsScreen';
 import LeaderboardScreen from './src/screens/LeaderboardScreen';
@@ -57,9 +58,13 @@ function FeedHeaderLeft({ route, showProfileSheet, setShowProfileSheet, theme, u
         onPress={() => setShowProfileSheet(true)}
         style={{ marginLeft: 16 }}
       >
-        <View style={{ width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center', backgroundColor: '#888' }}>
-          <Ionicons name="person" size={20} color="#fff" />
-        </View>
+        {user.avatar ? (
+          <Image source={{ uri: user.avatar }} style={{ width: 32, height: 32, borderRadius: 16 }} />
+        ) : (
+          <View style={{ width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center', backgroundColor: '#888' }}>
+            <Ionicons name="person" size={20} color="#fff" />
+          </View>
+        )}
       </TouchableOpacity>
     );
   } else {
@@ -116,9 +121,13 @@ function DMsHeaderLeft({ route, showProfileSheet, setShowProfileSheet, theme, us
         onPress={() => setShowProfileSheet(true)}
         style={{ marginLeft: 16 }}
       >
-        <View style={{ width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center', backgroundColor: '#888' }}>
-          <Ionicons name="person" size={20} color="#fff" />
-        </View>
+        {user.avatar ? (
+          <Image source={{ uri: user.avatar }} style={{ width: 32, height: 32, borderRadius: 16 }} />
+        ) : (
+          <View style={{ width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center', backgroundColor: '#888' }}>
+            <Ionicons name="person" size={20} color="#fff" />
+          </View>
+        )}
       </TouchableOpacity>
     );
   } else {
@@ -179,6 +188,7 @@ function AppNavigator() {
   const { theme } = useTheme();
   const { user } = useAuth();
   const { showProfileSheet, setShowProfileSheet } = useProfileSheet();
+  const { unreadCount } = useUnreadCount();
 
   const handleNavigate = React.useCallback((screen: string) => {
     // Navigation will be handled by the screens themselves via the context
@@ -206,7 +216,35 @@ function AppNavigator() {
               iconName = 'help-outline';
             }
 
-            return <Ionicons name={iconName} size={size} color={color} />;
+            const icon = <Ionicons name={iconName} size={size} color={color} />;
+            
+            if (route.name === 'DMs' && unreadCount > 0) {
+              return (
+                <View style={{ position: 'relative' }}>
+                  {icon}
+                  <View style={{
+                    position: 'absolute',
+                    right: -6,
+                    top: -6,
+                    backgroundColor: theme.colors.error || '#ff4444',
+                    borderRadius: 10,
+                    minWidth: 20,
+                    height: 20,
+                    paddingHorizontal: 6,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    borderWidth: 2,
+                    borderColor: theme.colors.tabBar || '#fff',
+                  }}>
+                    <Text style={{ color: '#fff', fontSize: 10, fontWeight: 'bold' }}>
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </Text>
+                  </View>
+                </View>
+              );
+            }
+            
+            return icon;
           },
           tabBarActiveTintColor: theme.colors.tabBarActive,
           tabBarInactiveTintColor: theme.colors.tabBarInactive,
@@ -264,9 +302,13 @@ function AppNavigator() {
                   onPress={() => setShowProfileSheet(true)}
                   style={{ marginLeft: 16 }}
                 >
-                  <View style={{ width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center', backgroundColor: '#888' }}>
-                    <Ionicons name="person" size={20} color="#fff" />
-                  </View>
+                  {user.avatar ? (
+                    <Image source={{ uri: user.avatar }} style={{ width: 32, height: 32, borderRadius: 16 }} />
+                  ) : (
+                    <View style={{ width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center', backgroundColor: '#888' }}>
+                      <Ionicons name="person" size={20} color="#fff" />
+                    </View>
+                  )}
                 </TouchableOpacity>
               );
             } else if (route.name === 'DMs') {
@@ -290,7 +332,14 @@ function AppNavigator() {
             tabBarButton: (props) => (
               <TouchableOpacity
                 {...props}
-                style={[props.style, { justifyContent: 'center', alignItems: 'center' }]}
+                style={[
+                  props.style,
+                  {
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    paddingTop: 8,
+                  },
+                ]}
               />
             ),
           }}
@@ -333,10 +382,12 @@ export default function App() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AuthProvider>
-          <ProfileSheetProvider>
-            <AppNavigator />
-            <StatusBar style="light" />
-          </ProfileSheetProvider>
+          <UnreadCountProvider>
+            <ProfileSheetProvider>
+              <AppNavigator />
+              <StatusBar style="light" />
+            </ProfileSheetProvider>
+          </UnreadCountProvider>
         </AuthProvider>
       </ThemeProvider>
     </SafeAreaProvider>

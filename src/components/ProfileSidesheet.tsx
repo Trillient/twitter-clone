@@ -66,7 +66,7 @@ export default function ProfileSidesheet({ visible, onClose }: ProfileSidesheetP
           style={[
             styles.drawer,
             { 
-              backgroundColor: theme.colors.surface,
+              backgroundColor: theme.colors.background,
               transform: [{ translateX: slideAnim }],
             },
           ]}

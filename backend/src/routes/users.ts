@@ -69,9 +69,10 @@ router.get('/check-username/:username', async (req, res) => {
   }
 });
 
-// Get user's posts
+// Get user's posts (including reposts)
 router.get('/:id/posts', async (req, res) => {
   try {
+    // Get original posts
     const [rows] = await pool.execute(`
       SELECT 
         p.*,
@@ -93,7 +94,31 @@ router.get('/:id/posts', async (req, res) => {
       ORDER BY p.created_at DESC
     `, [req.params.id]);
 
-    const posts = (rows as any[]).map(post => ({
+    // Get reposted posts
+    const [repostedRows] = await pool.execute(`
+      SELECT 
+        p.*,
+        u.username,
+        u.display_name,
+        u.avatar,
+        u.net_worth,
+        u.crypto_verified,
+        u.btc_address,
+        COUNT(DISTINCT pl.user_id) as likes,
+        GROUP_CONCAT(DISTINCT pl.user_id) as liked_by,
+        COUNT(DISTINCT r.id) as reply_count,
+        rp.created_at as reposted_at
+      FROM reposts rp
+      JOIN posts p ON rp.post_id = p.id
+      JOIN users u ON p.user_id = u.id
+      LEFT JOIN post_likes pl ON p.id = pl.post_id
+      LEFT JOIN posts r ON r.parent_id = p.id
+      WHERE rp.reposted_by_user_id = ? AND p.parent_id IS NULL
+      GROUP BY p.id, p.image_url, rp.created_at
+      ORDER BY reposted_at DESC
+    `, [req.params.id]);
+
+    const originalPosts = (rows as any[]).map(post => ({
       id: post.id,
       userId: post.user_id,
       user: {
@@ -113,12 +138,93 @@ router.get('/:id/posts', async (req, res) => {
       replies: [],
       replyCount: post.reply_count || 0,
       cryptoVerified: Boolean(post.crypto_verified),
+      isRepost: false,
+      repostedAt: null as string | null,
     }));
 
-    res.json(posts);
-  } catch (error) {
+    const repostedPosts = (repostedRows as any[]).map(post => ({
+      id: post.id,
+      userId: post.user_id,
+      user: {
+        id: post.user_id,
+        username: post.username,
+        displayName: post.display_name,
+        avatar: post.avatar,
+        netWorth: parseFloat(post.net_worth),
+        cryptoVerified: Boolean(post.crypto_verified),
+        btcAddress: post.btc_address,
+      },
+      content: post.content,
+      imageUrl: post.image_url || null,
+      createdAt: post.created_at,
+      likes: post.likes || 0,
+      likedBy: post.liked_by ? post.liked_by.split(',') : [],
+      replies: [],
+      replyCount: post.reply_count || 0,
+      cryptoVerified: Boolean(post.crypto_verified),
+      isRepost: true,
+      repostedAt: post.reposted_at,
+    }));
+
+    // Combine and sort by created_at/reposted_at
+    const allPosts = [...originalPosts, ...repostedPosts].sort((a, b) => {
+      const aTime = a.isRepost && a.repostedAt ? new Date(a.repostedAt).getTime() : new Date(a.createdAt).getTime();
+      const bTime = b.isRepost && b.repostedAt ? new Date(b.repostedAt).getTime() : new Date(b.createdAt).getTime();
+      return bTime - aTime;
+    });
+
+    res.json(allPosts);
+  } catch (error: any) {
     console.error('Error fetching user posts:', error);
-    res.status(500).json({ error: 'Failed to fetch user posts' });
+    // If reposts table doesn't exist, return just original posts
+    if (error.code === 'ER_NO_SUCH_TABLE') {
+      const [rows] = await pool.execute(`
+        SELECT 
+          p.*,
+          u.username,
+          u.display_name,
+          u.avatar,
+          u.net_worth,
+          u.crypto_verified,
+          u.btc_address,
+          COUNT(DISTINCT pl.user_id) as likes,
+          GROUP_CONCAT(DISTINCT pl.user_id) as liked_by,
+          COUNT(DISTINCT r.id) as reply_count
+        FROM posts p
+        JOIN users u ON p.user_id = u.id
+        LEFT JOIN post_likes pl ON p.id = pl.post_id
+        LEFT JOIN posts r ON r.parent_id = p.id
+        WHERE p.user_id = ? AND p.parent_id IS NULL
+        GROUP BY p.id, p.image_url
+        ORDER BY p.created_at DESC
+      `, [req.params.id]);
+
+      const posts = (rows as any[]).map(post => ({
+        id: post.id,
+        userId: post.user_id,
+        user: {
+          id: post.user_id,
+          username: post.username,
+          displayName: post.display_name,
+          avatar: post.avatar,
+          netWorth: parseFloat(post.net_worth),
+          cryptoVerified: Boolean(post.crypto_verified),
+          btcAddress: post.btc_address,
+        },
+        content: post.content,
+        imageUrl: post.image_url || null,
+        createdAt: post.created_at,
+        likes: post.likes || 0,
+        likedBy: post.liked_by ? post.liked_by.split(',') : [],
+        replies: [],
+        replyCount: post.reply_count || 0,
+        cryptoVerified: Boolean(post.crypto_verified),
+        isRepost: false,
+      }));
+      res.json(posts);
+    } else {
+      res.status(500).json({ error: 'Failed to fetch user posts' });
+    }
   }
 });
 

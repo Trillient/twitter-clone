@@ -1,6 +1,7 @@
 import express, { Express, Request, Response } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { existsSync } from 'fs';
 import { Pool } from 'mysql2/promise';
 import { createPool } from './db/connection';
 import authRouter from './routes/auth';
@@ -11,7 +12,12 @@ import messagesRouter from './routes/messages';
 import uploadRouter from './routes/upload';
 import minioClient, { BUCKET_NAME } from './utils/storage';
 
-dotenv.config();
+// Load .env.local if it exists (for local development), otherwise load .env
+if (existsSync('.env.local')) {
+  dotenv.config({ path: '.env.local' });
+} else {
+  dotenv.config();
+}
 
 const app: Express = express();
 const port = process.env.PORT || 3000;
@@ -119,6 +125,24 @@ const pool: Pool = createPool();
       );
       console.log('image_url column added successfully');
     }
+
+    // Add image_url column to messages table if it doesn't exist
+    const [messageColumns] = await pool.execute(
+      `SELECT COLUMN_NAME 
+       FROM INFORMATION_SCHEMA.COLUMNS 
+       WHERE TABLE_SCHEMA = ? 
+       AND TABLE_NAME = 'messages' 
+       AND COLUMN_NAME = 'image_url'`,
+      [process.env.DB_NAME || 'stackd_db']
+    );
+
+    if ((messageColumns as any[]).length === 0) {
+      console.log('Adding image_url column to messages table...');
+      await pool.execute(
+        `ALTER TABLE messages ADD COLUMN image_url VARCHAR(500) NULL AFTER content`
+      );
+      console.log('image_url column added to messages table successfully');
+    }
   } catch (error: any) {
     console.error('Migration error:', error);
     if (error.code !== 'ER_DUP_FIELDNAME' && error.code !== 'ER_DUP_TABLE') {
@@ -134,7 +158,7 @@ app.get('/api/media/:folder/:filename', async (req: Request, res: Response) => {
     const objectName = `${folder}/${filename}`;
 
     // Validate folder to prevent path traversal
-    if (folder !== 'avatars' && folder !== 'posts') {
+    if (folder !== 'avatars' && folder !== 'posts' && folder !== 'messages') {
       return res.status(400).json({ error: 'Invalid folder' });
     }
 

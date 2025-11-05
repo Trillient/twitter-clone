@@ -48,6 +48,19 @@ CREATE TABLE IF NOT EXISTS post_likes (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+-- Reposts table to track who reposted what
+CREATE TABLE IF NOT EXISTS reposts (
+  id VARCHAR(36) PRIMARY KEY,
+  post_id VARCHAR(36) NOT NULL,
+  reposted_by_user_id VARCHAR(36) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+  FOREIGN KEY (reposted_by_user_id) REFERENCES users(id) ON DELETE CASCADE,
+  UNIQUE KEY unique_repost (post_id, reposted_by_user_id),
+  INDEX idx_post_id (post_id),
+  INDEX idx_reposted_by (reposted_by_user_id)
+);
+
 -- Polls table
 CREATE TABLE IF NOT EXISTS polls (
   id VARCHAR(36) PRIMARY KEY,

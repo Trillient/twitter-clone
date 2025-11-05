@@ -82,6 +82,9 @@ export default function AccountScreen() {
           replies: [],
           replyCount: p.replyCount || 0,
           cryptoVerified: p.cryptoVerified,
+          imageUrl: p.imageUrl,
+          isRepost: p.isRepost || false,
+          repostedAt: p.repostedAt ? new Date(p.repostedAt) : undefined,
         }));
         setMyPosts(transformedPosts);
       } else if (activeTab === 'likes') {
@@ -215,6 +218,34 @@ export default function AccountScreen() {
 
   const handlePostPress = (postId: string) => {
     navigation.navigate('PostDetail' as never, { postId } as never);
+  };
+
+  const handleDelete = async (postId: string) => {
+    if (!user) return;
+
+    Alert.alert(
+      'Delete Post',
+      'Are you sure you want to delete this post? This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await apiClient.deletePost(postId, user.id);
+              // Remove post from lists
+              setMyPosts((prevPosts) => prevPosts.filter((post) => post.id !== postId));
+              setLikedPosts((prevPosts) => prevPosts.filter((post) => post.id !== postId));
+              setReplyPosts((prevPosts) => prevPosts.filter((post) => post.id !== postId));
+            } catch (error: any) {
+              console.error('Error deleting post:', error);
+              Alert.alert('Error', error.message || 'Failed to delete post');
+            }
+          },
+        },
+      ]
+    );
   };
 
   const formatNetWorth = (amount: number): string => {
@@ -630,12 +661,23 @@ export default function AccountScreen() {
         <FlatList
           data={currentPosts}
           renderItem={({ item }) => (
-            <PostCard 
-              post={item} 
-              onLike={handleLikePost} 
-              onPress={handlePostPress} 
-              onUserPress={(userId) => navigation.navigate('UserProfile' as never, { userId } as never)} 
-            />
+            <View>
+              {item.isRepost && (
+                <View style={[styles.repostIndicator, { backgroundColor: theme.colors.surface, borderBottomColor: theme.colors.border }]}>
+                  <Ionicons name="repeat" size={14} color={theme.colors.primary} />
+                  <Text style={[styles.repostIndicatorText, { color: theme.colors.textSecondary }]}>
+                    You reposted this
+                  </Text>
+                </View>
+              )}
+              <PostCard 
+                post={item} 
+                onLike={handleLikePost} 
+                onPress={handlePostPress} 
+                onUserPress={(userId) => navigation.navigate('UserProfile' as never, { userId } as never)}
+                onDelete={handleDelete}
+              />
+            </View>
           )}
           keyExtractor={(item) => item.id}
         />
@@ -856,6 +898,19 @@ const styles = StyleSheet.create({
   },
   ssoButtonText: {
     fontSize: 16,
+    fontWeight: '500',
+  },
+  repostIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'transparent',
+  },
+  repostIndicatorText: {
+    fontSize: 12,
     fontWeight: '500',
   },
 });

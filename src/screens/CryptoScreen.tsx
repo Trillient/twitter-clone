@@ -8,35 +8,90 @@ import {
   ScrollView,
   Alert,
   Linking,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
+import { isValidBitcoinAddress, calculateNetWorthFromBTC } from '../utils/bitcoin';
 
 export default function CryptoScreen() {
   const { theme } = useTheme();
   const { user, refreshUser } = useAuth();
   const [btcAddress, setBtcAddress] = useState('');
   const [showBtcInput, setShowBtcInput] = useState(false);
+  const [validating, setValidating] = useState(false);
 
   const handleVerifyBTC = async () => {
     if (!user) return;
 
-    if (btcAddress.trim() && user) {
-      try {
-        await apiClient.updateUser(user.id, {
-          btcAddress: btcAddress.trim(),
-          cryptoVerified: true,
-        });
-        await refreshUser();
-        setShowBtcInput(false);
-        setBtcAddress('');
-        Alert.alert('Success', 'BTC address saved. Send BTC to verify.');
-      } catch (error) {
-        Alert.alert('Error', 'Failed to save BTC address');
-      }
+    if (!btcAddress.trim()) {
+      Alert.alert('Error', 'Please enter a Bitcoin address');
+      return;
     }
+
+    // Validate address
+    if (!isValidBitcoinAddress(btcAddress.trim())) {
+      Alert.alert('Error', 'Invalid Bitcoin address format');
+      return;
+    }
+
+    try {
+      setValidating(true);
+      
+      // Calculate net worth from Bitcoin balance
+      const netWorth = await calculateNetWorthFromBTC(btcAddress.trim());
+      
+      // Update user with address and calculated net worth
+      await apiClient.updateUser(user.id, {
+        btcAddress: btcAddress.trim(),
+        cryptoVerified: true,
+        netWorth: netWorth,
+      });
+      
+      await refreshUser();
+      setShowBtcInput(false);
+      setBtcAddress('');
+      Alert.alert('Success', `BTC address linked! Net worth updated to $${netWorth.toFixed(2)}`);
+    } catch (error: any) {
+      console.error('Error linking BTC address:', error);
+      Alert.alert('Error', error.message || 'Failed to link BTC address');
+    } finally {
+      setValidating(false);
+    }
+  };
+
+  const handleUnlinkBTC = async () => {
+    if (!user) return;
+
+    Alert.alert(
+      'Unlink BTC Address',
+      'Are you sure you want to unlink your Bitcoin address? This will remove crypto verification.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Unlink',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setValidating(true);
+              await apiClient.updateUser(user.id, {
+                btcAddress: null,
+                cryptoVerified: false,
+              });
+              await refreshUser();
+              Alert.alert('Success', 'BTC address unlinked successfully');
+            } catch (error: any) {
+              console.error('Error unlinking BTC address:', error);
+              Alert.alert('Error', error.message || 'Failed to unlink BTC address');
+            } finally {
+              setValidating(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const handleCryptoLink = () => {
@@ -100,18 +155,24 @@ export default function CryptoScreen() {
                         setBtcAddress('');
                       }}
                       style={styles.cancelButton}
+                      disabled={validating}
                     >
                       <Text style={[styles.cancelText, { color: theme.colors.textSecondary }]}>Cancel</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={handleVerifyBTC}
-                      style={[styles.verifyButton, { backgroundColor: theme.colors.primary }]}
+                      style={[styles.verifyButton, { backgroundColor: theme.colors.primary }, validating && { opacity: 0.5 }]}
+                      disabled={validating}
                     >
-                      <Text style={styles.verifyButtonText}>Save</Text>
+                      {validating ? (
+                        <ActivityIndicator color="#fff" />
+                      ) : (
+                        <Text style={styles.verifyButtonText}>Link Address</Text>
+                      )}
                     </TouchableOpacity>
                   </View>
                   <Text style={[styles.btcHint, { color: theme.colors.textSecondary }]}>
-                    Send BTC to this address to verify your account
+                    Enter your Bitcoin address to link it to your account and calculate net worth
                   </Text>
                 </View>
               ) : (
@@ -134,6 +195,12 @@ export default function CryptoScreen() {
               <Text style={[styles.verifiedHint, { color: theme.colors.textSecondary }]}>
                 Send BTC to verify your account
               </Text>
+              <TouchableOpacity
+                style={[styles.unlinkButton, { borderColor: theme.colors.error }]}
+                onPress={handleUnlinkBTC}
+              >
+                <Text style={[styles.unlinkText, { color: theme.colors.error }]}>Unlink BTC Address</Text>
+              </TouchableOpacity>
             </View>
           )}
         </View>
@@ -231,6 +298,18 @@ const styles = StyleSheet.create({
   },
   verifiedHint: {
     fontSize: 12,
+  },
+  unlinkButton: {
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignSelf: 'flex-start',
+  },
+  unlinkText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });
 

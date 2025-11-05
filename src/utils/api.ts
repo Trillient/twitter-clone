@@ -1,8 +1,8 @@
-// const API_BASE_URL = __DEV__ 
-//   ? 'http://localhost:3000/api' 
-//   : 'https://stackd-backend.fly.dev/api';
+const API_BASE_URL = __DEV__
+  ? 'http://localhost:3000/api'
+  : 'https://stackd-backend.fly.dev/api';
 
-const API_BASE_URL = 'https://stackd-backend.fly.dev/api';
+// const API_BASE_URL = 'https://stackd-backend.fly.dev/api';
 
 export class ApiClient {
   private baseUrl: string;
@@ -137,10 +137,54 @@ export class ApiClient {
     return this.request<any[]>(`/messages/${userId}/${otherUserId}`);
   }
 
-  async sendMessage(senderId: string, receiverId: string, content: string) {
-    return this.request<any>('/messages', {
+  async sendMessage(senderId: string, receiverId: string, content: string, imageUri?: string, imageType?: string) {
+    const formData = new FormData();
+    formData.append('senderId', senderId);
+    formData.append('receiverId', receiverId);
+    formData.append('content', content || '');
+
+    if (imageUri) {
+      // Determine file extension from MIME type
+      const getExtension = (mimeType?: string): string => {
+        if (!mimeType) return 'jpg';
+        if (mimeType.includes('png')) return 'png';
+        if (mimeType.includes('gif')) return 'gif';
+        if (mimeType.includes('webp')) return 'webp';
+        return 'jpg';
+      };
+
+      formData.append('image', {
+        uri: imageUri,
+        type: imageType || 'image/jpeg',
+        name: `message.${getExtension(imageType)}`,
+      } as any);
+    }
+
+    const url = `${this.baseUrl}/messages`;
+    const headers: Record<string, string> = {};
+
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    const response = await fetch(url, {
       method: 'POST',
-      body: JSON.stringify({ senderId, receiverId, content }),
+      headers,
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ error: response.statusText }));
+      throw new Error(errorData.error || `API error: ${response.statusText}`);
+    }
+
+    return response.json();
+  }
+
+  async reactToMessage(messageId: string, userId: string, emoji: string) {
+    return this.request<any>(`/messages/${messageId}/react`, {
+      method: 'POST',
+      body: JSON.stringify({ userId, emoji }),
     });
   }
 
@@ -162,10 +206,11 @@ export class ApiClient {
   }
 
   async repostPost(postId: string, userId: string) {
-    return this.request<any>(`/posts/${postId}/repost`, {
+    const response = await this.request<{ success: boolean; reposted: boolean }>(`/posts/${postId}/repost`, {
       method: 'POST',
       body: JSON.stringify({ userId }),
     });
+    return response;
   }
 
   async createPost(post: {
@@ -173,16 +218,54 @@ export class ApiClient {
     userId: string;
     content: string;
     parentId?: string;
+    imageUri?: string;
   }) {
-    return this.request<any>('/posts', {
+    const formData = new FormData();
+    formData.append('id', post.id);
+    formData.append('userId', post.userId);
+    formData.append('content', post.content);
+    if (post.parentId) {
+      formData.append('parentId', post.parentId);
+    }
+    if (post.imageUri) {
+      formData.append('image', {
+        uri: post.imageUri,
+        type: 'image/jpeg',
+        name: 'post.jpg',
+      } as any);
+    }
+
+    const url = `${this.baseUrl}/posts`;
+    const headers: Record<string, string> = {};
+
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    const response = await fetch(url, {
       method: 'POST',
-      body: JSON.stringify(post),
+      headers,
+      body: formData,
     });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ error: response.statusText }));
+      throw new Error(errorData.error || `API error: ${response.statusText}`);
+    }
+
+    return response.json();
   }
 
   async likePost(postId: string, userId: string) {
     return this.request<any>(`/posts/${postId}/like`, {
       method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+  }
+
+  async deletePost(postId: string, userId: string) {
+    return this.request<any>(`/posts/${postId}`, {
+      method: 'DELETE',
       body: JSON.stringify({ userId }),
     });
   }

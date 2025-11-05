@@ -1,7 +1,13 @@
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
+import { existsSync } from 'fs';
 
-dotenv.config();
+// Load .env.local if it exists (for local development), otherwise load .env
+if (existsSync('.env.local')) {
+  dotenv.config({ path: '.env.local' });
+} else {
+  dotenv.config();
+}
 
 export function createPool() {
   return mysql.createPool({

@@ -36,6 +36,32 @@ router.get('/', async (req, res) => {
           GROUP BY po.id
         `, [poll.id]);
         
+        // Calculate average net worth for each option
+        const optionsWithAvgNetWorth = await Promise.all(
+          (options as any[]).map(async (opt) => {
+            let averageNetWorth = 0;
+            if (opt.voters) {
+              const voterIds = opt.voters.split(',');
+              if (voterIds.length > 0) {
+                const placeholders = voterIds.map(() => '?').join(',');
+                const [voterNetWorths] = await pool.execute(
+                  `SELECT AVG(net_worth) as avg_net_worth FROM users WHERE id IN (${placeholders})`,
+                  voterIds
+                );
+                averageNetWorth = parseFloat((voterNetWorths as any[])[0]?.avg_net_worth || 0);
+              }
+            }
+            
+            return {
+              id: opt.id,
+              text: opt.text,
+              votes: opt.votes || 0,
+              voters: opt.voters ? opt.voters.split(',') : [],
+              averageNetWorth,
+            };
+          })
+        );
+        
         return {
           id: poll.id,
           userId: poll.user_id,
@@ -49,12 +75,7 @@ router.get('/', async (req, res) => {
             btcAddress: poll.btc_address,
           },
           question: poll.question,
-          options: (options as any[]).map(opt => ({
-            id: opt.id,
-            text: opt.text,
-            votes: opt.votes || 0,
-            voters: opt.voters ? opt.voters.split(',') : [],
-          })),
+          options: optionsWithAvgNetWorth,
           createdAt: poll.created_at,
           expiresAt: poll.expires_at,
         };
@@ -103,6 +124,32 @@ router.get('/:id', async (req, res) => {
       GROUP BY po.id
     `, [poll.id]);
     
+    // Calculate average net worth for each option
+    const optionsWithAvgNetWorth = await Promise.all(
+      (options as any[]).map(async (opt) => {
+        let averageNetWorth = 0;
+        if (opt.voters) {
+          const voterIds = opt.voters.split(',');
+          if (voterIds.length > 0) {
+            const placeholders = voterIds.map(() => '?').join(',');
+            const [voterNetWorths] = await pool.execute(
+              `SELECT AVG(net_worth) as avg_net_worth FROM users WHERE id IN (${placeholders})`,
+              voterIds
+            );
+            averageNetWorth = parseFloat((voterNetWorths as any[])[0]?.avg_net_worth || 0);
+          }
+        }
+        
+        return {
+          id: opt.id,
+          text: opt.text,
+          votes: opt.votes || 0,
+          voters: opt.voters ? opt.voters.split(',') : [],
+          averageNetWorth,
+        };
+      })
+    );
+    
     res.json({
       id: poll.id,
       userId: poll.user_id,
@@ -116,12 +163,7 @@ router.get('/:id', async (req, res) => {
         btcAddress: poll.btc_address,
       },
       question: poll.question,
-      options: (options as any[]).map(opt => ({
-        id: opt.id,
-        text: opt.text,
-        votes: opt.votes || 0,
-        voters: opt.voters ? opt.voters.split(',') : [],
-      })),
+      options: optionsWithAvgNetWorth,
       createdAt: poll.created_at,
       expiresAt: poll.expires_at,
     });

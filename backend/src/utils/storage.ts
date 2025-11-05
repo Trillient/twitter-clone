@@ -1,7 +1,13 @@
 import { Client } from 'minio';
 import dotenv from 'dotenv';
+import { existsSync } from 'fs';
 
-dotenv.config();
+// Load .env.local if it exists (for local development), otherwise load .env
+if (existsSync('.env.local')) {
+  dotenv.config({ path: '.env.local' });
+} else {
+  dotenv.config();
+}
 
 const minioClient = new Client({
   endPoint: process.env.MINIO_ENDPOINT || 'localhost',
@@ -56,7 +62,7 @@ export const BUCKET_NAME = process.env.MINIO_BUCKET_NAME || 'stackd-media';
 
 export async function uploadFile(
   file: Express.Multer.File,
-  folder: 'avatars' | 'posts',
+  folder: 'avatars' | 'posts' | 'messages',
   filename?: string
 ): Promise<string> {
   const fileExtension = file.originalname.split('.').pop() || 'jpg';
@@ -91,7 +97,7 @@ export function extractObjectNameFromUrl(url: string): string | null {
     // Handle new backend proxy URL format: /api/media/avatars/file.jpg or /api/media/posts/file.jpg
     if (pathParts.length >= 3 && pathParts[0] === 'api' && pathParts[1] === 'media') {
       const folder = pathParts[2];
-      if (folder === 'avatars' || folder === 'posts') {
+      if (folder === 'avatars' || folder === 'posts' || folder === 'messages') {
         const filename = pathParts.slice(3).join('/');
         return filename ? `${folder}/${filename}` : null;
       }
@@ -112,9 +118,9 @@ export function extractObjectNameFromUrl(url: string): string | null {
     // If URL doesn't contain bucket name, try to extract from path
     // This handles cases where URL might be malformed
     if (pathParts.length >= 2) {
-      // Assume format: /folder/file.ext (where folder is avatars or posts)
+      // Assume format: /folder/file.ext (where folder is avatars, posts, or messages)
       const folder = pathParts[0];
-      if (folder === 'avatars' || folder === 'posts') {
+      if (folder === 'avatars' || folder === 'posts' || folder === 'messages') {
         return pathParts.join('/');
       }
     }

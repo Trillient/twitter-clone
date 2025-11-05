@@ -46,29 +46,71 @@ router.get('/', async (req, res) => {
       GROUP BY p.id, p.image_url
       ORDER BY p.created_at DESC
     `);
-    
-    const posts = (rows as any[]).map(post => ({
-      id: post.id,
-      userId: post.user_id,
-      user: {
-        id: post.user_id,
-        username: post.username,
-        displayName: post.display_name,
-        avatar: post.avatar,
-        netWorth: parseFloat(post.net_worth),
+
+    // Get repost info separately to avoid GROUP BY issues
+    const postIds = (rows as any[]).map((p: any) => p.id);
+    const repostsMap = new Map(); // Map of post_id -> array of reposters
+    const repostedByCurrentUser = new Set(); // Track which posts current user reposted
+
+    if (postIds.length > 0) {
+      try {
+        const placeholders = postIds.map(() => '?').join(',');
+        const [reposts] = await pool.execute(`
+          SELECT 
+            rp.post_id,
+            rp.reposted_by_user_id,
+            rp_u.username as reposted_by_username,
+            rp_u.display_name as reposted_by_display_name
+          FROM reposts rp
+          JOIN users rp_u ON rp.reposted_by_user_id = rp_u.id
+          WHERE rp.post_id IN (${placeholders})
+          ORDER BY rp.created_at DESC
+        `, postIds);
+
+        (reposts as any[]).forEach((r: any) => {
+          if (!repostsMap.has(r.post_id)) {
+            repostsMap.set(r.post_id, []);
+          }
+          repostsMap.get(r.post_id)!.push({
+            id: r.reposted_by_user_id,
+            username: r.reposted_by_username,
+            displayName: r.reposted_by_display_name,
+          });
+        });
+      } catch (error: any) {
+        // If reposts table doesn't exist, that's okay
+        console.warn('Could not fetch reposts (table may not exist):', error.message);
+      }
+    }
+
+    const posts = (rows as any[]).map(post => {
+      const reposters = repostsMap.get(post.id) || [];
+      return {
+        id: post.id,
+        userId: post.user_id,
+        user: {
+          id: post.user_id,
+          username: post.username,
+          displayName: post.display_name,
+          avatar: post.avatar,
+          netWorth: parseFloat(post.net_worth),
+          cryptoVerified: Boolean(post.crypto_verified),
+          btcAddress: post.btc_address,
+        },
+        content: post.content,
+        imageUrl: post.image_url || null,
+        createdAt: post.created_at,
+        likes: post.likes || 0,
+        likedBy: post.liked_by ? post.liked_by.split(',') : [],
+        replies: [],
+        replyCount: post.reply_count || 0,
         cryptoVerified: Boolean(post.crypto_verified),
-        btcAddress: post.btc_address,
-      },
-      content: post.content,
-      imageUrl: post.image_url || null,
-      createdAt: post.created_at,
-      likes: post.likes || 0,
-      likedBy: post.liked_by ? post.liked_by.split(',') : [],
-      replies: [],
-      replyCount: post.reply_count || 0,
-      cryptoVerified: Boolean(post.crypto_verified),
-    }));
-    
+        repostedBy: reposters.length > 0 ? reposters[0] : undefined,
+        repostedByUsers: reposters,
+        repostCount: reposters.length,
+      };
+    });
+
     res.json(posts);
   } catch (error) {
     console.error('Error fetching posts:', error);
@@ -96,12 +138,12 @@ router.get('/:id', async (req, res) => {
       WHERE p.id = ?
       GROUP BY p.id
     `, [req.params.id]);
-    
+
     const posts = rows as any[];
     if (posts.length === 0) {
       return res.status(404).json({ error: 'Post not found' });
     }
-    
+
     const post = posts[0];
     res.json({
       id: post.id,
@@ -133,13 +175,13 @@ router.get('/:id', async (req, res) => {
 router.post('/', upload.single('image'), async (req, res) => {
   try {
     const { id, userId, content, parentId } = req.body;
-    
+
     // Check if user exists, create if not
     const [userRows] = await pool.execute(
       'SELECT id FROM users WHERE id = ?',
       [userId]
     );
-    
+
     if ((userRows as any[]).length === 0) {
       // Create a default user if it doesn't exist
       await pool.execute(
@@ -147,13 +189,13 @@ router.post('/', upload.single('image'), async (req, res) => {
         [userId, `user_${userId}`, 'User', 0, false]
       );
     }
-    
+
     // Upload image if provided
     let imageUrl = null;
     if (req.file) {
       imageUrl = await uploadFile(req.file, 'posts');
     }
-    
+
     await pool.execute(
       'INSERT INTO posts (id, user_id, content, image_url, parent_id) VALUES (?, ?, ?, ?, ?)',
       [id, userId, content, imageUrl, parentId || null]
@@ -186,7 +228,7 @@ router.get('/:id/replies', async (req, res) => {
       GROUP BY p.id
       ORDER BY p.created_at ASC
     `, [req.params.id]);
-    
+
     const replies = (rows as any[]).map(post => ({
       id: post.id,
       userId: post.user_id,
@@ -207,7 +249,7 @@ router.get('/:id/replies', async (req, res) => {
       replies: [],
       cryptoVerified: Boolean(post.crypto_verified),
     }));
-    
+
     res.json(replies);
   } catch (error) {
     console.error('Error fetching replies:', error);
@@ -236,13 +278,13 @@ router.get('/:id/full', async (req, res) => {
       WHERE p.id = ?
       GROUP BY p.id
     `, [req.params.id]);
-    
+
     if ((postRows as any[]).length === 0) {
       return res.status(404).json({ error: 'Post not found' });
     }
-    
+
     const post = (postRows as any[])[0];
-    
+
     // Get replies
     const [replyRows] = await pool.execute(`
       SELECT 
@@ -262,7 +304,7 @@ router.get('/:id/full', async (req, res) => {
       GROUP BY p.id
       ORDER BY p.created_at ASC
     `, [req.params.id]);
-    
+
     const replies = (replyRows as any[]).map(r => ({
       id: r.id,
       userId: r.user_id,
@@ -283,7 +325,7 @@ router.get('/:id/full', async (req, res) => {
       replies: [],
       cryptoVerified: Boolean(r.crypto_verified),
     }));
-    
+
     res.json({
       id: post.id,
       userId: post.user_id,
@@ -311,49 +353,88 @@ router.get('/:id/full', async (req, res) => {
   }
 });
 
-// Repost (create a new post that references the original)
+// Repost (track repost without creating new post)
 router.post('/:id/repost', async (req, res) => {
   try {
     const { userId } = req.body;
     const originalPostId = req.params.id;
-    
+
     // Check if user exists, create if not
     const [userRows] = await pool.execute(
-      'SELECT id FROM users WHERE id = ?',
+      'SELECT id, username, display_name FROM users WHERE id = ?',
       [userId]
     );
-    
+
     if ((userRows as any[]).length === 0) {
       await pool.execute(
         'INSERT INTO users (id, username, display_name, net_worth, crypto_verified) VALUES (?, ?, ?, ?, ?)',
         [userId, `user_${userId}`, 'User', 0, false]
       );
     }
-    
-    // Get original post
-    const [originalPost] = await pool.execute(
-      'SELECT * FROM posts WHERE id = ?',
+
+    // Check if post exists
+    const [postRows] = await pool.execute(
+      'SELECT id FROM posts WHERE id = ?',
       [originalPostId]
     );
-    
-    if ((originalPost as any[]).length === 0) {
-      return res.status(404).json({ error: 'Original post not found' });
+
+    if ((postRows as any[]).length === 0) {
+      return res.status(404).json({ error: 'Post not found' });
     }
-    
-    // Create repost - for now, we'll just create a new post with the content
-    // In a full implementation, you might want a separate reposts table
-    const repostId = Date.now().toString();
-    const repostContent = `Repost: ${(originalPost as any[])[0].content}`;
-    
-    await pool.execute(
-      'INSERT INTO posts (id, user_id, content, parent_id) VALUES (?, ?, ?, ?)',
-      [repostId, userId, repostContent, null]
-    );
-    
-    res.status(201).json({ success: true, id: repostId });
-  } catch (error) {
+
+    // Check if already reposted
+    const repostId = `${originalPostId}_${userId}`;
+    try {
+      const [existing] = await pool.execute(
+        'SELECT id FROM reposts WHERE post_id = ? AND reposted_by_user_id = ?',
+        [originalPostId, userId]
+      );
+
+      if ((existing as any[]).length > 0) {
+        // Already reposted, remove repost
+        await pool.execute(
+          'DELETE FROM reposts WHERE post_id = ? AND reposted_by_user_id = ?',
+          [originalPostId, userId]
+        );
+        res.json({ success: true, reposted: false });
+      } else {
+        // Add repost
+        await pool.execute(
+          'INSERT INTO reposts (id, post_id, reposted_by_user_id) VALUES (?, ?, ?)',
+          [repostId, originalPostId, userId]
+        );
+        res.json({ success: true, reposted: true });
+      }
+    } catch (error: any) {
+      // If reposts table doesn't exist, create it
+      if (error.code === 'ER_NO_SUCH_TABLE') {
+        console.warn('Reposts table does not exist, creating it...');
+        await pool.execute(`
+          CREATE TABLE IF NOT EXISTS reposts (
+            id VARCHAR(100) PRIMARY KEY,
+            post_id VARCHAR(36) NOT NULL,
+            reposted_by_user_id VARCHAR(36) NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+            FOREIGN KEY (reposted_by_user_id) REFERENCES users(id) ON DELETE CASCADE,
+            UNIQUE KEY unique_repost (post_id, reposted_by_user_id),
+            INDEX idx_post_id (post_id),
+            INDEX idx_reposted_by (reposted_by_user_id)
+          )
+        `);
+        // Retry insert
+        await pool.execute(
+          'INSERT INTO reposts (id, post_id, reposted_by_user_id) VALUES (?, ?, ?)',
+          [repostId, originalPostId, userId]
+        );
+        res.json({ success: true, reposted: true });
+      } else {
+        throw error;
+      }
+    }
+  } catch (error: any) {
     console.error('Error reposting:', error);
-    res.status(500).json({ error: 'Failed to repost' });
+    res.status(500).json({ error: error.message || 'Failed to repost' });
   }
 });
 
@@ -362,13 +443,13 @@ router.post('/:id/like', async (req, res) => {
   try {
     const { userId } = req.body;
     const postId = req.params.id;
-    
+
     // Check if user exists, create if not
     const [userRows] = await pool.execute(
       'SELECT id FROM users WHERE id = ?',
       [userId]
     );
-    
+
     if ((userRows as any[]).length === 0) {
       // Create a default user if it doesn't exist
       await pool.execute(
@@ -376,13 +457,13 @@ router.post('/:id/like', async (req, res) => {
         [userId, `user_${userId}`, 'User', 0, false]
       );
     }
-    
+
     // Check if already liked
     const [existing] = await pool.execute(
       'SELECT * FROM post_likes WHERE post_id = ? AND user_id = ?',
       [postId, userId]
     );
-    
+
     if ((existing as any[]).length > 0) {
       // Unlike
       await pool.execute(
@@ -404,11 +485,61 @@ router.post('/:id/like', async (req, res) => {
         [postId]
       );
     }
-    
+
     res.json({ success: true });
   } catch (error) {
     console.error('Error liking post:', error);
     res.status(500).json({ error: 'Failed to like post' });
+  }
+});
+
+// Delete post
+router.delete('/:id', async (req, res) => {
+  try {
+    const { userId } = req.body;
+    const postId = req.params.id;
+
+    if (!userId) {
+      return res.status(400).json({ error: 'User ID is required' });
+    }
+
+    // Check if post exists and verify ownership
+    const [postRows] = await pool.execute(
+      'SELECT id, user_id, image_url FROM posts WHERE id = ?',
+      [postId]
+    );
+
+    if ((postRows as any[]).length === 0) {
+      return res.status(404).json({ error: 'Post not found' });
+    }
+
+    const post = (postRows as any[])[0];
+
+    // Verify user owns the post
+    if (post.user_id !== userId) {
+      return res.status(403).json({ error: 'You can only delete your own posts' });
+    }
+
+    // Delete image from storage if it exists
+    if (post.image_url) {
+      try {
+        const objectName = extractObjectNameFromUrl(post.image_url);
+        if (objectName) {
+          await deleteFile(objectName);
+        }
+      } catch (error: any) {
+        console.warn('Error deleting image from storage:', error.message);
+        // Continue with post deletion even if image deletion fails
+      }
+    }
+
+    // Delete the post (CASCADE will handle related records like likes, reposts, replies)
+    await pool.execute('DELETE FROM posts WHERE id = ?', [postId]);
+
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('Error deleting post:', error);
+    res.status(500).json({ error: error.message || 'Failed to delete post' });
   }
 });
 

@@ -17,9 +17,10 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
 import PostCard from '../components/PostCard';
+import { formatNetWorth, getNetWorthStyle } from '../utils/netWorth';
 
 export default function PostDetailScreen() {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const { user } = useAuth();
   const route = useRoute();
   const navigation = useNavigation();
@@ -168,6 +169,37 @@ export default function PostDetailScreen() {
     );
   };
 
+  const handleDelete = async (postIdToDelete: string) => {
+    if (!user) return;
+
+    Alert.alert(
+      'Delete Post',
+      'Are you sure you want to delete this post? This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await apiClient.deletePost(postIdToDelete, user.id);
+              // If deleting the main post, navigate back
+              if (postIdToDelete === postId) {
+                navigation.goBack();
+              } else {
+                // If deleting a reply, reload the post
+                await loadPost();
+              }
+            } catch (error: any) {
+              console.error('Error deleting post:', error);
+              Alert.alert('Error', error.message || 'Failed to delete post');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const formatTime = (date: Date): string => {
     const now = new Date();
     const diff = now.getTime() - date.getTime();
@@ -227,14 +259,19 @@ export default function PostDetailScreen() {
                   · {formatTime(post.createdAt)}
                 </Text>
               </View>
-              <Text style={[styles.netWorth, { color: '#00ba7c' }]}>
-                ${post.user.netWorth >= 1000000 
-                  ? `${(post.user.netWorth / 1000000).toFixed(2)}M`
-                  : post.user.netWorth >= 1000
-                  ? `${(post.user.netWorth / 1000).toFixed(2)}K`
-                  : post.user.netWorth.toFixed(2)}
+              <Text style={[styles.netWorth, getNetWorthStyle(post.user.netWorth, isDark)]}>
+                {formatNetWorth(post.user.netWorth)}
               </Text>
             </View>
+            {user && post.userId === user.id && (
+              <TouchableOpacity
+                style={styles.deleteButton}
+                onPress={() => handleDelete(post.id)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name="trash-outline" size={18} color={theme.colors.textSecondary} />
+              </TouchableOpacity>
+            )}
           </View>
           <Text style={[styles.content, { color: theme.colors.text }]}>{post.content}</Text>
           
@@ -271,34 +308,45 @@ export default function PostDetailScreen() {
 
         {/* Reply Input */}
         {user && (
-          <View style={[styles.replyInputContainer, { borderBottomColor: theme.colors.border }]}>
-            <TextInput
-              style={[styles.replyInput, {
-                borderColor: theme.colors.inputBorder,
-                backgroundColor: theme.colors.inputBackground,
-                color: theme.colors.text
-              }]}
-              placeholder="Write a reply..."
-              multiline
-              value={replyText}
-              onChangeText={setReplyText}
-              placeholderTextColor={theme.colors.placeholder}
-            />
-            <TouchableOpacity
-              onPress={handleReply}
-              style={[
-                styles.replyButton,
-                { backgroundColor: theme.colors.primary },
-                (!replyText.trim() || sendingReply) && { opacity: 0.5 }
-              ]}
-              disabled={!replyText.trim() || sendingReply}
-            >
-              {sendingReply ? (
-                <ActivityIndicator color="#fff" />
+          <View style={[styles.replyInputContainer, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
+            <View style={styles.replyInputRow}>
+              {user.avatar ? (
+                <Image source={{ uri: user.avatar }} style={styles.replyAvatar} />
               ) : (
-                <Text style={styles.replyButtonText}>Reply</Text>
+                <View style={[styles.replyAvatar, { backgroundColor: '#888' }]}>
+                  <Ionicons name="person" size={16} color="#fff" />
+                </View>
               )}
-            </TouchableOpacity>
+              <View style={styles.replyInputWrapper}>
+                <TextInput
+                  style={[styles.replyInput, {
+                    borderColor: theme.colors.inputBorder,
+                    backgroundColor: theme.colors.inputBackground,
+                    color: theme.colors.text
+                  }]}
+                  placeholder="Write a reply..."
+                  multiline
+                  value={replyText}
+                  onChangeText={setReplyText}
+                  placeholderTextColor={theme.colors.placeholder}
+                />
+                <TouchableOpacity
+                  onPress={handleReply}
+                  style={[
+                    styles.replyButton,
+                    { backgroundColor: theme.colors.primary },
+                    (!replyText.trim() || sendingReply) && { opacity: 0.5 }
+                  ]}
+                  disabled={!replyText.trim() || sendingReply}
+                >
+                  {sendingReply ? (
+                    <ActivityIndicator color="#fff" size="small" />
+                  ) : (
+                    <Ionicons name="send" size={18} color="#fff" />
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
           </View>
         )}
 
@@ -313,6 +361,7 @@ export default function PostDetailScreen() {
               post={reply}
               onLike={handleLike}
               onUserPress={handleUserPress}
+              onDelete={handleDelete}
             />
           ))}
         </View>
@@ -335,6 +384,11 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     marginBottom: 12,
+    alignItems: 'flex-start',
+  },
+  deleteButton: {
+    padding: 4,
+    marginLeft: 'auto',
   },
   avatar: {
     width: 48,
@@ -400,22 +454,43 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   replyInputContainer: {
-    padding: 16,
-    borderBottomWidth: 1,
+    padding: 12,
+    borderTopWidth: 1,
+    paddingBottom: 16,
+  },
+  replyInputRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  replyAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  replyInputWrapper: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
   },
   replyInput: {
+    flex: 1,
     borderWidth: 1,
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
-    minHeight: 80,
-    marginBottom: 12,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    fontSize: 15,
+    maxHeight: 100,
   },
   replyButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 24,
-    borderRadius: 24,
-    alignSelf: 'flex-end',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   replyButtonText: {
     color: '#fff',

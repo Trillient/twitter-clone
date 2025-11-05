@@ -5,32 +5,31 @@ import {
   StyleSheet,
   TouchableOpacity,
   Image,
+  Share,
 } from 'react-native';
 import { Post } from '../types';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
+import { formatNetWorth, getNetWorthStyle } from '../utils/netWorth';
 
 interface PostCardProps {
   post: Post;
   onLike: (postId: string) => void;
   onPress?: (postId: string) => void;
   onUserPress?: (userId: string) => void;
+  onRepost?: (postId: string) => void;
+  onDelete?: (postId: string) => void;
+  isReposted?: boolean;
 }
 
-export default function PostCard({ post, onLike, onPress, onUserPress }: PostCardProps) {
-  const { theme } = useTheme();
+export default function PostCard({ post, onLike, onPress, onUserPress, onRepost, onDelete, isReposted }: PostCardProps) {
+  const { theme, isDark } = useTheme();
   const { user } = useAuth();
   const isLiked = user ? post.likedBy.includes(user.id) : false;
-  const formatNetWorth = (amount: number): string => {
-    if (amount >= 1000000) {
-      return `$${(amount / 1000000).toFixed(2)}M`;
-    }
-    if (amount >= 1000) {
-      return `$${(amount / 1000).toFixed(2)}K`;
-    }
-    return `$${amount.toFixed(2)}`;
-  };
+  const netWorthStyle = getNetWorthStyle(post.user.netWorth, isDark);
+  const repostedByCurrentUser = isReposted ?? false;
+  const isOwnPost = user && post.userId === user.id;
 
   const formatTime = (date: Date): string => {
     const now = new Date();
@@ -45,9 +44,23 @@ export default function PostCard({ post, onLike, onPress, onUserPress }: PostCar
     return 'now';
   };
 
+  const handleShare = async () => {
+    try {
+      await Share.share({
+        message: `${post.user.displayName}: ${post.content}`,
+      });
+    } catch (error) {
+      console.error('Error sharing:', error);
+    }
+  };
+
   return (
-    <TouchableOpacity 
-      style={[styles.container, { borderBottomColor: theme.colors.border }]}
+    <TouchableOpacity
+      style={[
+        styles.container,
+        { borderBottomColor: theme.colors.border },
+        repostedByCurrentUser && { backgroundColor: theme.colors.surface, opacity: 0.95 }
+      ]}
       onPress={() => onPress?.(post.id)}
       activeOpacity={0.7}
       disabled={!onPress}
@@ -75,10 +88,33 @@ export default function PostCard({ post, onLike, onPress, onUserPress }: PostCar
             </TouchableOpacity>
             <Text style={[styles.time, { color: theme.colors.textSecondary }]}>· {formatTime(post.createdAt)}</Text>
           </View>
-          <Text style={[styles.netWorth, { color: '#00ba7c' }]}>{formatNetWorth(post.user.netWorth)}</Text>
+          <Text style={[styles.netWorth, netWorthStyle]}>{formatNetWorth(post.user.netWorth)}</Text>
         </View>
+        {isOwnPost && onDelete && (
+          <TouchableOpacity
+            style={styles.deleteButton}
+            onPress={() => onDelete(post.id)}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Ionicons name="trash-outline" size={18} color={theme.colors.textSecondary} />
+          </TouchableOpacity>
+        )}
       </View>
+      {/* Don't show repost header on feed - only highlight the post */}
       <Text style={[styles.content, { color: theme.colors.text }]}>{post.content}</Text>
+      {post.imageUrl && (
+        <Image
+          source={{ uri: post.imageUrl }}
+          style={styles.postImage}
+          resizeMode="cover"
+          onError={(error) => {
+            console.error('Error loading post image:', error.nativeEvent.error, 'URL:', post.imageUrl);
+          }}
+          onLoad={() => {
+            console.log('Post image loaded successfully:', post.imageUrl);
+          }}
+        />
+      )}
       <View style={styles.actions}>
         <TouchableOpacity
           style={styles.actionButton}
@@ -93,12 +129,36 @@ export default function PostCard({ post, onLike, onPress, onUserPress }: PostCar
             {post.likes}
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity 
+        <TouchableOpacity
           style={styles.actionButton}
           onPress={() => onPress?.(post.id)}
         >
           <Ionicons name="chatbubble-outline" size={20} color={theme.colors.textSecondary} />
           <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>{post.replyCount ?? post.replies.length}</Text>
+        </TouchableOpacity>
+        {onRepost && (
+          <TouchableOpacity
+            style={styles.actionButton}
+            onPress={() => onRepost(post.id)}
+          >
+            <Ionicons
+              name={repostedByCurrentUser ? "repeat" : "repeat-outline"}
+              size={20}
+              color={repostedByCurrentUser ? theme.colors.primary : theme.colors.textSecondary}
+            />
+            <Text style={[
+              styles.actionText,
+              { color: repostedByCurrentUser ? theme.colors.primary : theme.colors.textSecondary }
+            ]}>
+              {post.repostCount || 0}
+            </Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity
+          style={styles.shareButton}
+          onPress={handleShare}
+        >
+          <Ionicons name="share-outline" size={20} color={theme.colors.textSecondary} />
         </TouchableOpacity>
       </View>
       {post.replies.length > 0 && (
@@ -123,6 +183,11 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     marginBottom: 12,
+    alignItems: 'flex-start',
+  },
+  deleteButton: {
+    padding: 4,
+    marginLeft: 'auto',
   },
   avatar: {
     width: 48,
@@ -177,11 +242,15 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
     gap: 24,
+    alignItems: 'center',
   },
   actionButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+  },
+  shareButton: {
+    marginLeft: 'auto',
   },
   actionText: {
     fontSize: 14,
@@ -202,5 +271,22 @@ const styles = StyleSheet.create({
   replyContent: {
     fontSize: 14,
   },
+  repostHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  repostText: {
+    fontSize: 12,
+  },
+  postImage: {
+    width: '100%',
+    height: 200,
+    borderRadius: 12,
+    marginTop: 8,
+    marginBottom: 12,
+  },
 });
+
 

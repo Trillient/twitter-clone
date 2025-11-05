@@ -9,7 +9,7 @@ import {
   Alert,
   Image,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { Conversation } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
@@ -30,6 +30,13 @@ export default function ConversationsScreen() {
     });
   }, [navigation]);
 
+  useFocusEffect(
+    React.useCallback(() => {
+      // Refresh conversations when tab is focused
+      loadConversations();
+    }, [user])
+  );
+
   useEffect(() => {
     loadConversations();
   }, [user]);
@@ -43,6 +50,8 @@ export default function ConversationsScreen() {
         userId: c.userId,
         user: c.user,
         lastMessage: c.lastMessage,
+        lastMessageImageUrl: c.lastMessageImageUrl || null,
+        lastMessageSenderId: c.lastMessageSenderId || null,
         lastMessageTime: new Date(c.lastMessageTime),
         unreadCount: c.unreadCount || 0,
       }));
@@ -58,6 +67,37 @@ export default function ConversationsScreen() {
   const handleConversationPress = (conversation: Conversation) => {
     if (!user) return;
     navigation.navigate('Chat' as never, { otherUserId: conversation.userId } as never);
+  };
+
+  const formatLastMessage = (conversation: Conversation): string => {
+    if (!conversation.lastMessageTime) return '';
+    
+    const isFromCurrentUser = conversation.lastMessageSenderId === user?.id;
+    const hasImage = Boolean(conversation.lastMessageImageUrl);
+    const hasText = Boolean(conversation.lastMessage && conversation.lastMessage.trim());
+    
+    if (hasImage && !hasText) {
+      // Image only
+      return isFromCurrentUser ? 'You sent an image' : `${conversation.user.displayName} sent an image`;
+    } else if (hasImage && hasText) {
+      // Image with text
+      const preview = conversation.lastMessage.length > 50 
+        ? conversation.lastMessage.substring(0, 50) + '...'
+        : conversation.lastMessage;
+      return isFromCurrentUser 
+        ? `You: ${preview}` 
+        : `${conversation.user.displayName}: ${preview}`;
+    } else if (hasText) {
+      // Text only
+      const preview = conversation.lastMessage.length > 50 
+        ? conversation.lastMessage.substring(0, 50) + '...'
+        : conversation.lastMessage;
+      return isFromCurrentUser 
+        ? `You: ${preview}` 
+        : `${conversation.user.displayName}: ${preview}`;
+    }
+    
+    return '';
   };
 
   const formatTime = (date: Date): string => {
@@ -112,7 +152,7 @@ export default function ConversationsScreen() {
                   style={[styles.lastMessage, { color: theme.colors.textSecondary }]}
                   numberOfLines={1}
                 >
-                  {item.lastMessage}
+                  {formatLastMessage(item)}
                 </Text>
                 {item.unreadCount > 0 && (
                   <View style={[styles.unreadBadge, { backgroundColor: theme.colors.primary }]}>

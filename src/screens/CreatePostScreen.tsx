@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
@@ -25,19 +26,45 @@ export default function CreatePostScreen() {
   const [pollOptions, setPollOptions] = useState(['', '']);
   const [isFocused, setIsFocused] = useState(false);
   const [posting, setPosting] = useState(false);
+  const [selectedImage, setSelectedImage] = useState<string | null>(null);
 
   useEffect(() => {
     // Remove headerLeft override so back button can show when navigated to
     navigation.setOptions({
       headerLeft: undefined,
     });
+    // Request permissions for image picker
+    (async () => {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission needed', 'Sorry, we need camera roll permissions to upload images!');
+      }
+    })();
   }, [navigation]);
+
+  const handlePickImage = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: 'images',
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        setSelectedImage(result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error picking image:', error);
+      Alert.alert('Error', 'Failed to pick image');
+    }
+  };
 
   const handlePost = async () => {
     if (!user) return;
-    
-    if (!newPostText.trim()) {
-      Alert.alert('Error', 'Please enter some content');
+
+    if (!newPostText.trim() && !selectedImage) {
+      Alert.alert('Error', 'Please enter some content or add an image');
       return;
     }
 
@@ -49,14 +76,18 @@ export default function CreatePostScreen() {
     try {
       setPosting(true);
       const newPostId = Date.now().toString();
-      await apiClient.createPost({
+      const result = await apiClient.createPost({
         id: newPostId,
         userId: user.id,
         content: newPostText,
+        imageUri: selectedImage || undefined,
       });
-      
+
+      console.log('Post created successfully:', result);
+
       setNewPostText('');
-      // Navigate to Feed tab after posting
+      setSelectedImage(null);
+      // Navigate to Feed tab after posting (feed will auto-refresh via useFocusEffect)
       const parent = navigation.getParent();
       if (parent) {
         parent.navigate('Feed' as never);
@@ -72,7 +103,7 @@ export default function CreatePostScreen() {
 
   const handleCreatePoll = async () => {
     if (!user) return;
-    
+
     if (!pollQuestion.trim() || !pollOptions.every((opt) => opt.trim())) {
       Alert.alert('Error', 'Please fill in the question and all options');
       return;
@@ -90,7 +121,7 @@ export default function CreatePostScreen() {
           text: opt.trim(),
         })),
       });
-      
+
       setPollQuestion('');
       setPollOptions(['', '']);
       // Navigate to Polls tab after creating poll
@@ -162,8 +193,8 @@ export default function CreatePostScreen() {
               )}
               <View style={styles.composerContent}>
                 <TextInput
-                  style={[styles.input, { 
-                    borderColor: isFocused ? theme.colors.primary : theme.colors.inputBorder, 
+                  style={[styles.input, {
+                    borderColor: isFocused ? theme.colors.primary : theme.colors.inputBorder,
                     backgroundColor: theme.colors.inputBackground,
                     color: theme.colors.text
                   }]}
@@ -176,9 +207,27 @@ export default function CreatePostScreen() {
                   onBlur={() => setIsFocused(false)}
                   autoFocus
                 />
+                {selectedImage && (
+                  <View style={styles.imagePreviewContainer}>
+                    <Image source={{ uri: selectedImage }} style={styles.imagePreview} />
+                    <TouchableOpacity
+                      style={styles.removeImageButton}
+                      onPress={() => setSelectedImage(null)}
+                    >
+                      <Ionicons name="close-circle" size={24} color={theme.colors.error} />
+                    </TouchableOpacity>
+                  </View>
+                )}
+                <TouchableOpacity
+                  style={styles.imageButton}
+                  onPress={handlePickImage}
+                >
+                  <Ionicons name="image-outline" size={20} color={theme.colors.primary} />
+                  <Text style={[styles.imageButtonText, { color: theme.colors.primary }]}>Add Image</Text>
+                </TouchableOpacity>
                 <View style={styles.composerActions}>
                   <View style={styles.charCount}>
-                    <Text style={[styles.charCountText, { 
+                    <Text style={[styles.charCountText, {
                       color: newPostText.length > 280 ? theme.colors.error : theme.colors.textSecondary
                     }]}>
                       {newPostText.length}/280
@@ -201,9 +250,9 @@ export default function CreatePostScreen() {
                       style={[
                         styles.postButton,
                         { backgroundColor: theme.colors.primary },
-                        (!newPostText.trim() || newPostText.length > 280 || posting) && { opacity: 0.5 },
+                        ((!newPostText.trim() && !selectedImage) || newPostText.length > 280 || posting) && { opacity: 0.5 },
                       ]}
-                      disabled={!newPostText.trim() || newPostText.length > 280 || posting}
+                      disabled={((!newPostText.trim() && !selectedImage) || newPostText.length > 280 || posting)}
                     >
                       <Text style={styles.postButtonText}>
                         {posting ? 'Posting...' : 'Post'}
@@ -217,8 +266,8 @@ export default function CreatePostScreen() {
         ) : (
           <View style={styles.composer}>
             <TextInput
-              style={[styles.input, { 
-                borderColor: theme.colors.inputBorder, 
+              style={[styles.input, {
+                borderColor: theme.colors.inputBorder,
                 backgroundColor: theme.colors.inputBackground,
                 color: theme.colors.text
               }]}
@@ -230,8 +279,8 @@ export default function CreatePostScreen() {
             {pollOptions.map((opt, idx) => (
               <TextInput
                 key={idx}
-                style={[styles.input, { 
-                  borderColor: theme.colors.inputBorder, 
+                style={[styles.input, {
+                  borderColor: theme.colors.inputBorder,
                   backgroundColor: theme.colors.inputBackground,
                   color: theme.colors.text
                 }]}
@@ -390,5 +439,32 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  imagePreviewContainer: {
+    position: 'relative',
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  imagePreview: {
+    width: '100%',
+    height: 200,
+    borderRadius: 12,
+  },
+  removeImageButton: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+  },
+  imageButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignSelf: 'flex-start',
+  },
+  imageButtonText: {
+    fontSize: 14,
+    fontWeight: '500',
   },
 });

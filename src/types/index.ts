@@ -20,6 +20,22 @@ export interface Post {
   replyCount?: number;
   parentId?: string;
   cryptoVerified: boolean;
+  imageUrl?: string;
+  repostedBy?: {
+    id: string;
+    username: string;
+    displayName: string;
+  };
+  repostedByUsers?: Array<{
+    id: string;
+    username: string;
+    displayName: string;
+  }>;
+  repostCount?: number;
+  originalPostId?: string;
+  mentionedUsers?: string[];
+  isRepost?: boolean;
+  repostedAt?: Date;
 }
 
 export interface Poll {
@@ -37,6 +53,7 @@ export interface PollOption {
   text: string;
   votes: number;
   voters: string[];
+  averageNetWorth?: number;
 }
 
 export interface PollAnswer {
@@ -54,12 +71,16 @@ export interface Message {
   createdAt: Date;
   seen: boolean;
   sender: User;
+  reactions?: string[];
+  imageUrl?: string;
 }
 
 export interface Conversation {
   userId: string;
   user: User;
   lastMessage: string;
+  lastMessageImageUrl?: string | null;
+  lastMessageSenderId?: string | null;
   lastMessageTime: Date;
   unreadCount: number;
 }

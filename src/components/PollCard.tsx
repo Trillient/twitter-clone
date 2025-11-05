@@ -10,6 +10,7 @@ import { Poll, PollAnswer } from '../types';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
+import { formatNetWorth, getNetWorthStyle } from '../utils/netWorth';
 
 interface PollCardProps {
   poll: Poll;
@@ -17,32 +18,12 @@ interface PollCardProps {
 }
 
 export default function PollCard({ poll, onVote }: PollCardProps) {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const { user } = useAuth();
   const totalVotes = poll.options.reduce((sum, opt) => sum + opt.votes, 0);
   const userVotedOption = user ? poll.options.find((opt) =>
     opt.voters.includes(user.id)
   ) : undefined;
-
-  // Calculate average net worth for each option
-  const calculateAverageNetWorth = (optionId: string): number => {
-    const voters = poll.options.find((opt) => opt.id === optionId)?.voters || [];
-    if (voters.length === 0) return 0;
-
-    // Since we don't have all users in context, we'll skip this calculation
-    // or fetch user data if needed
-    return 0;
-  };
-
-  const formatNetWorth = (amount: number): string => {
-    if (amount >= 1000000) {
-      return `$${(amount / 1000000).toFixed(2)}M`;
-    }
-    if (amount >= 1000) {
-      return `$${(amount / 1000).toFixed(2)}K`;
-    }
-    return `$${amount.toFixed(2)}`;
-  };
 
   const formatTime = (date: Date): string => {
     const now = new Date();
@@ -78,7 +59,7 @@ export default function PollCard({ poll, onVote }: PollCardProps) {
             <Text style={[styles.username, { color: theme.colors.textSecondary }]}>@{poll.user.username}</Text>
             <Text style={[styles.time, { color: theme.colors.textSecondary }]}>· {formatTime(poll.createdAt)}</Text>
           </View>
-          <Text style={[styles.netWorth, { color: theme.colors.primary }]}>{formatNetWorth(poll.user.netWorth)}</Text>
+          <Text style={[styles.netWorth, getNetWorthStyle(poll.user.netWorth, isDark)]}>{formatNetWorth(poll.user.netWorth)}</Text>
         </View>
       </View>
       <Text style={[styles.question, { color: theme.colors.text }]}>{poll.question}</Text>
@@ -86,8 +67,9 @@ export default function PollCard({ poll, onVote }: PollCardProps) {
         {poll.options.map((option) => {
           const percentage =
             totalVotes > 0 ? (option.votes / totalVotes) * 100 : 0;
-          const avgNetWorth = calculateAverageNetWorth(option.id);
+          const avgNetWorth = option.averageNetWorth || 0;
           const isSelected = user ? option.voters.includes(user.id) : false;
+          const avgNetWorthStyle = avgNetWorth > 0 ? getNetWorthStyle(avgNetWorth, isDark) : null;
 
           return (
             <TouchableOpacity
@@ -98,7 +80,6 @@ export default function PollCard({ poll, onVote }: PollCardProps) {
                 isSelected && { borderColor: theme.colors.primary, backgroundColor: theme.colors.surface },
               ]}
               onPress={() => onVote(poll.id, option.id)}
-              disabled={userVotedOption !== undefined}
             >
               <View style={styles.optionContent}>
                 <Text style={[styles.optionText, { color: theme.colors.text }]}>{option.text}</Text>
@@ -107,7 +88,7 @@ export default function PollCard({ poll, onVote }: PollCardProps) {
                     {percentage.toFixed(1)}%
                   </Text>
                   {avgNetWorth > 0 && (
-                    <Text style={[styles.optionNetWorth, { color: theme.colors.textSecondary }]}>
+                    <Text style={[styles.optionNetWorth, avgNetWorthStyle]}>
                       Avg: {formatNetWorth(avgNetWorth)}
                     </Text>
                   )}

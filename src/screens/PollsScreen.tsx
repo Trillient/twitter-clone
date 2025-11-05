@@ -35,7 +35,13 @@ export default function PollsScreen() {
         userId: p.userId,
         user: p.user,
         question: p.question,
-        options: p.options,
+        options: p.options.map((opt: any) => ({
+          id: opt.id,
+          text: opt.text,
+          votes: opt.votes,
+          voters: opt.voters || [],
+          averageNetWorth: opt.averageNetWorth || 0,
+        })),
         createdAt: new Date(p.createdAt),
         expiresAt: p.expiresAt ? new Date(p.expiresAt) : undefined,
       }));
