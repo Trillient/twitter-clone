@@ -6,13 +6,15 @@ import {
   StyleSheet,
   Alert,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import PollCard from '../components/PollCard';
 import { Poll } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
+import TopOverlay from '../components/TopOverlay';
+import { TOP_INSET } from '../constants/layout';
 
 export default function PollsScreen() {
   const { theme } = useTheme();
@@ -22,9 +24,11 @@ export default function PollsScreen() {
   const navigation = useNavigation();
 
 
-  useEffect(() => {
-    loadPolls();
-  }, []);
+  useFocusEffect(
+    React.useCallback(() => {
+      loadPolls();
+    }, [])
+  );
 
   const loadPolls = async () => {
     try {
@@ -56,7 +60,7 @@ export default function PollsScreen() {
 
   const handleVote = async (pollId: string, optionId: string) => {
     if (!user) return;
-    
+
     try {
       await apiClient.votePoll(pollId, optionId, user.id);
       // Reload polls to get updated vote counts
@@ -73,10 +77,12 @@ export default function PollsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      <TopOverlay height={TOP_INSET} />
       <FlatList
         data={polls}
         renderItem={renderPoll}
         keyExtractor={(item) => item.id}
+        contentContainerStyle={{ paddingBottom: 110, paddingTop: TOP_INSET }}
       />
     </View>
   );
@@ -86,5 +92,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  // top fade handled by TopOverlay
 });
 

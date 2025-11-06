@@ -1,12 +1,15 @@
-import React from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  Image,
   Share,
+  ScrollView,
+  Animated,
 } from 'react-native';
+import * as Sharing from 'expo-sharing';
+import { captureRef } from 'react-native-view-shot';
 import { Post } from '../types';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
@@ -15,21 +18,94 @@ import { formatNetWorth, getNetWorthStyle } from '../utils/netWorth';
 
 interface PostCardProps {
   post: Post;
-  onLike: (postId: string) => void;
+  onLike?: (postId: string) => void;
   onPress?: (postId: string) => void;
   onUserPress?: (userId: string) => void;
   onRepost?: (postId: string) => void;
   onDelete?: (postId: string) => void;
+  onUpvote?: (postId: string) => void;
+  onDownvote?: (postId: string) => void;
   isReposted?: boolean;
 }
 
-export default function PostCard({ post, onLike, onPress, onUserPress, onRepost, onDelete, isReposted }: PostCardProps) {
+export default function PostCard({ post, onLike: _onLike, onPress, onUserPress, onRepost, onDelete, onUpvote, onDownvote, isReposted }: PostCardProps) {
   const { theme, isDark } = useTheme();
   const { user } = useAuth();
   const isLiked = user ? post.likedBy.includes(user.id) : false;
+  const isUpvoted = user && post.upvotedBy ? post.upvotedBy.includes(user.id) : false;
+  const isDownvoted = user && post.downvotedBy ? post.downvotedBy.includes(user.id) : false;
   const netWorthStyle = getNetWorthStyle(post.user.netWorth, isDark);
+
+  const getNetWorthBadgeStyles = (amount: number) => {
+    const value = Math.floor(amount);
+    let color = theme.colors.text;
+    let bg = theme.colors.surface;
+    let border = theme.colors.border;
+    let fontSize = 16;
+    let fontWeight: any = '700';
+
+    if (value <= 0) {
+      color = theme.colors.textSecondary;
+      bg = isDark ? '#1f2226' : '#eef1f4';
+      border = isDark ? '#2f3336' : '#e1e8ed';
+    } else if (value <= 25000) {
+      color = '#CD7F32'; // bronze
+      bg = isDark ? 'rgba(205,127,50,0.15)' : 'rgba(205,127,50,0.12)';
+      border = 'rgba(205,127,50,0.35)';
+    } else if (value <= 99999) {
+      color = '#C0C0C0'; // silver
+      bg = isDark ? 'rgba(192,192,192,0.15)' : 'rgba(192,192,192,0.12)';
+      border = 'rgba(192,192,192,0.35)';
+    } else if (value <= 999999) {
+      color = '#FFD700'; // gold
+      bg = isDark ? 'rgba(255,215,0,0.15)' : 'rgba(255,215,0,0.12)';
+      border = 'rgba(255,215,0,0.35)';
+      fontSize = 17;
+    } else {
+      color = '#E5E4E2'; // platinum
+      bg = isDark ? 'rgba(229,228,226,0.18)' : 'rgba(90,90,90,0.08)';
+      border = isDark ? 'rgba(229,228,226,0.4)' : 'rgba(120,120,120,0.25)';
+      fontSize = 18;
+    }
+
+    return {
+      container: {
+        paddingHorizontal: 10,
+        paddingVertical: 2,
+        borderRadius: 12,
+        borderWidth: 1,
+        backgroundColor: bg,
+        borderColor: border,
+        alignSelf: 'flex-start',
+      } as any,
+      text: { color, fontSize, fontWeight } as any,
+    };
+  };
   const repostedByCurrentUser = isReposted ?? false;
   const isOwnPost = user && post.userId === user.id;
+  const likeScale = useRef(new Animated.Value(1)).current;
+  const upvoteScale = useRef(new Animated.Value(1)).current;
+  const downvoteScale = useRef(new Animated.Value(1)).current;
+  const cardRef = useRef<View>(null);
+
+  const handleLikePress = () => {
+    if (!_onLike) return;
+    Animated.sequence([
+      Animated.timing(likeScale, {
+        toValue: 1.3,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+      Animated.spring(likeScale, {
+        toValue: 1,
+        friction: 3,
+        tension: 40,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    _onLike(post.id);
+  };
 
   const formatTime = (date: Date): string => {
     const now = new Date();
@@ -44,11 +120,65 @@ export default function PostCard({ post, onLike, onPress, onUserPress, onRepost,
     return 'now';
   };
 
-  const handleShare = async () => {
+  // Animate and forward the upvote action.
+  const handleUpvotePress = () => {
+    if (!onUpvote) return;
+    // Trigger bounce animation
+    Animated.sequence([
+      Animated.timing(upvoteScale, {
+        toValue: 1.3,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+      Animated.spring(upvoteScale, {
+        toValue: 1,
+        friction: 3,
+        tension: 40,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    onUpvote(post.id);
+  };
+
+  // Animate and forward the downvote action.
+  const handleDownvotePress = () => {
+    if (!onDownvote) return;
+    // Trigger bounce animation
+    Animated.sequence([
+      Animated.timing(downvoteScale, {
+        toValue: 1.3,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+      Animated.spring(downvoteScale, {
+        toValue: 1,
+        friction: 3,
+        tension: 40,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    onDownvote(post.id);
+  };
+
+  const handleShare = async (event?: any) => {
+    // Stop event propagation to prevent clicking through to the post
+    if (event && event.stopPropagation) {
+      event.stopPropagation();
+    }
     try {
-      await Share.share({
-        message: `${post.user.displayName}: ${post.content}`,
-      });
+      const uri = await captureRef(cardRef, {
+        format: 'png',
+        quality: 1,
+        result: 'tmpfile',
+      } as any);
+
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, { dialogTitle: 'Share post' } as any);
+      } else {
+        await Share.share({ url: uri, message: `@${post.user.username}` });
+      }
     } catch (error) {
       console.error('Error sharing:', error);
     }
@@ -64,96 +194,79 @@ export default function PostCard({ post, onLike, onPress, onUserPress, onRepost,
       onPress={() => onPress?.(post.id)}
       activeOpacity={0.7}
       disabled={!onPress}
+      ref={cardRef}
     >
       <View style={styles.header}>
-        {post.user.avatar ? (
-          <Image source={{ uri: post.user.avatar }} style={styles.avatar} />
-        ) : (
-          <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-            <Ionicons name="person" size={20} color="#fff" />
-          </View>
-        )}
         <View style={styles.userInfo}>
-          <View style={styles.nameRow}>
-            <TouchableOpacity onPress={() => onUserPress?.(post.user.id)}>
-              <Text style={[styles.displayName, { color: theme.colors.text }]}>{post.user.displayName}</Text>
-            </TouchableOpacity>
-            {post.cryptoVerified && (
-              <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
-                <Text style={styles.verifiedText}>₿</Text>
-              </View>
-            )}
-            <TouchableOpacity onPress={() => onUserPress?.(post.user.id)}>
-              <Text style={[styles.username, { color: theme.colors.textSecondary }]}>@{post.user.username}</Text>
-            </TouchableOpacity>
-            <Text style={[styles.time, { color: theme.colors.textSecondary }]}>· {formatTime(post.createdAt)}</Text>
+          <View style={styles.nameRowOuter}>
+            <View style={styles.nameRowInner}>
+              <TouchableOpacity onPress={() => onUserPress?.(post.user.id)}>
+                <Text style={[styles.username, { color: theme.colors.text, fontWeight: '600', fontSize: 16 }]}>@{(post.user.username && post.user.username.length > 10) ? post.user.username.slice(0,10) : post.user.username}</Text>
+              </TouchableOpacity>
+              {post.cryptoVerified && (
+                <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
+                  <Text style={styles.verifiedText}>₿</Text>
+                </View>
+              )}
+              <Text style={[styles.time, { color: theme.colors.textSecondary }]}>· {formatTime(post.createdAt)}</Text>
+            </View>
+            {(() => {
+              const badge = getNetWorthBadgeStyles(post.user.netWorth);
+              return (
+                <View style={badge.container}>
+                  <Text style={badge.text}>{formatNetWorth(post.user.netWorth)}</Text>
+                </View>
+              );
+            })()}
           </View>
-          <Text style={[styles.netWorth, netWorthStyle]}>{formatNetWorth(post.user.netWorth)}</Text>
         </View>
-        {isOwnPost && onDelete && (
-          <TouchableOpacity
-            style={styles.deleteButton}
-            onPress={() => onDelete(post.id)}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          >
-            <Ionicons name="trash-outline" size={18} color={theme.colors.textSecondary} />
-          </TouchableOpacity>
-        )}
+        {/* Delete disabled */}
       </View>
       {/* Don't show repost header on feed - only highlight the post */}
-      <Text style={[styles.content, { color: theme.colors.text }]}>{post.content}</Text>
-      {post.imageUrl && (
-        <Image
-          source={{ uri: post.imageUrl }}
-          style={styles.postImage}
-          resizeMode="cover"
-          onError={(error) => {
-            console.error('Error loading post image:', error.nativeEvent.error, 'URL:', post.imageUrl);
-          }}
-          onLoad={() => {
-            console.log('Post image loaded successfully:', post.imageUrl);
-          }}
-        />
-      )}
+      <Text style={[styles.content, { color: theme.colors.text }]} numberOfLines={5}>{post.content}</Text>
       <View style={styles.actions}>
         <TouchableOpacity
           style={styles.actionButton}
-          onPress={() => onLike(post.id)}
+          onPress={handleLikePress}
         >
-          <Ionicons
-            name={isLiked ? 'heart' : 'heart-outline'}
-            size={20}
-            color={isLiked ? theme.colors.error : theme.colors.textSecondary}
-          />
-          <Text style={[styles.actionText, { color: theme.colors.textSecondary }, isLiked && { color: theme.colors.error }]}>
+          <Animated.View style={{ transform: [{ scale: likeScale }] }}>
+            <Ionicons
+              name={isLiked ? 'trending-up' : 'trending-up-outline'}
+              size={20}
+              color={isLiked ? '#00ba7c' : theme.colors.textSecondary}
+            />
+          </Animated.View>
+          <Text style={[styles.actionText, { color: theme.colors.textSecondary }, isLiked && { color: '#00ba7c' }]}>
             {post.likes}
           </Text>
         </TouchableOpacity>
+        {onDownvote && (
+          <TouchableOpacity
+            style={styles.actionButton}
+            onPress={handleDownvotePress}
+          >
+            <Animated.View style={{ transform: [{ scale: downvoteScale }] }}>
+              <Ionicons
+                name={isDownvoted ? 'trending-down' : 'trending-down-outline'}
+                size={20}
+                color={isDownvoted ? theme.colors.error : theme.colors.textSecondary}
+              />
+            </Animated.View>
+            <Text style={[styles.actionText, { color: theme.colors.textSecondary }, isDownvoted && { color: theme.colors.error }]}>
+              {post.downvotes ?? 0}
+            </Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           style={styles.actionButton}
           onPress={() => onPress?.(post.id)}
         >
           <Ionicons name="chatbubble-outline" size={20} color={theme.colors.textSecondary} />
-          <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>{post.replyCount ?? post.replies.length}</Text>
         </TouchableOpacity>
-        {onRepost && (
-          <TouchableOpacity
-            style={styles.actionButton}
-            onPress={() => onRepost(post.id)}
-          >
-            <Ionicons
-              name={repostedByCurrentUser ? "repeat" : "repeat-outline"}
-              size={20}
-              color={repostedByCurrentUser ? theme.colors.primary : theme.colors.textSecondary}
-            />
-            <Text style={[
-              styles.actionText,
-              { color: repostedByCurrentUser ? theme.colors.primary : theme.colors.textSecondary }
-            ]}>
-              {post.repostCount || 0}
-            </Text>
-          </TouchableOpacity>
-        )}
+        <View style={styles.actionButton}>
+          <Ionicons name="eye-outline" size={20} color={theme.colors.textSecondary} />
+          <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>{post.viewCount ?? 0}</Text>
+        </View>
         <TouchableOpacity
           style={styles.shareButton}
           onPress={handleShare}
@@ -189,21 +302,19 @@ const styles = StyleSheet.create({
     padding: 4,
     marginLeft: 'auto',
   },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
   userInfo: {
     flex: 1,
   },
-  nameRow: {
+  nameRowOuter: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 4,
+  },
+  nameRowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
   },
   displayName: {
     fontSize: 16,
@@ -257,7 +368,7 @@ const styles = StyleSheet.create({
   },
   replies: {
     marginTop: 12,
-    paddingLeft: 60,
+    paddingLeft: 16,
     borderLeftWidth: 2,
   },
   reply: {
@@ -279,13 +390,6 @@ const styles = StyleSheet.create({
   },
   repostText: {
     fontSize: 12,
-  },
-  postImage: {
-    width: '100%',
-    height: 200,
-    borderRadius: 12,
-    marginTop: 8,
-    marginBottom: 12,
   },
 });
 

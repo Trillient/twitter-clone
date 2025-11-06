@@ -1,8 +1,8 @@
-const API_BASE_URL = __DEV__
-  ? 'http://localhost:3000/api'
-  : 'https://stackd-backend.fly.dev/api';
+// const API_BASE_URL = __DEV__
+//   ? 'http://localhost:3000/api'
+//   : 'https://stackd-backend.fly.dev/api';
 
-// const API_BASE_URL = 'https://stackd-backend.fly.dev/api';
+const API_BASE_URL = 'https://stackd-backend.fly.dev/api';
 
 export class ApiClient {
   private baseUrl: string;
@@ -109,6 +109,7 @@ export class ApiClient {
     netWorth?: number;
     cryptoVerified?: boolean;
     btcAddress?: string;
+    usernameFinalized?: boolean;
   }) {
     return this.request<any>(`/users/${id}`, {
       method: 'PUT',
@@ -263,6 +264,20 @@ export class ApiClient {
     });
   }
 
+  async upvotePost(postId: string, userId: string) {
+    return this.request<any>(`/posts/${postId}/upvote`, {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+  }
+
+  async downvotePost(postId: string, userId: string) {
+    return this.request<any>(`/posts/${postId}/downvote`, {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+  }
+
   async deletePost(postId: string, userId: string) {
     return this.request<any>(`/posts/${postId}`, {
       method: 'DELETE',
@@ -299,6 +314,20 @@ export class ApiClient {
     return this.request<any>(`/polls/${pollId}/vote`, {
       method: 'POST',
       body: JSON.stringify({ optionId, userId }),
+    });
+  }
+
+  async upvotePoll(pollId: string, userId: string) {
+    return this.request<any>(`/polls/${pollId}/upvote`, {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+  }
+
+  async downvotePoll(pollId: string, userId: string) {
+    return this.request<any>(`/polls/${pollId}/downvote`, {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
     });
   }
 

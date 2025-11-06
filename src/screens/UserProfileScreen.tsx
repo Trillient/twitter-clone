@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   FlatList,
   Alert,
-  Image,
 } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,6 +15,8 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
 import PostCard from '../components/PostCard';
+import TopOverlay from '../components/TopOverlay';
+import { TOP_INSET } from '../constants/layout';
 
 type TabType = 'posts' | 'likes' | 'replies';
 
@@ -184,7 +185,10 @@ export default function UserProfileScreen() {
 
   const handleDM = () => {
     if (!currentUser || !user) return;
-    navigation.navigate('Chat' as never, { otherUserId: user.id } as never);
+    (navigation as any).navigate('DMs', {
+      screen: 'Chat',
+      params: { otherUserId: user.id },
+    });
   };
 
   const formatNetWorth = (amount: number): string => {
@@ -224,16 +228,11 @@ export default function UserProfileScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      <TopOverlay height={TOP_INSET} />
+      <View style={styles.contentWrapper}>
       {/* Compact Profile Header */}
       <View style={[styles.profileHeader, { borderBottomColor: theme.colors.border }]}>
         <View style={styles.profileTop}>
-          {user.avatar ? (
-            <Image source={{ uri: user.avatar }} style={styles.avatar} />
-          ) : (
-            <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-              <Ionicons name="person" size={24} color="#fff" />
-            </View>
-          )}
           <View style={styles.profileInfo}>
             <Text style={[styles.displayName, { color: theme.colors.text }]}>
               {user.displayName}
@@ -312,17 +311,19 @@ export default function UserProfileScreen() {
         <FlatList
           data={currentPosts}
           renderItem={({ item }) => (
-            <PostCard 
-              post={item} 
-              onLike={handleLike} 
+            <PostCard
+              post={item}
+              onLike={handleLike}
               onPress={handlePostPress}
               onUserPress={(userId) => navigation.navigate('UserProfile' as never, { userId } as never)}
               onDelete={handleDelete}
             />
           )}
           keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingBottom: 120 }}
         />
       )}
+      </View>
     </View>
   );
 }
@@ -330,6 +331,18 @@ export default function UserProfileScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  topFade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 120,
+    zIndex: 1,
+  },
+  contentWrapper: {
+    flex: 1,
+    paddingTop: TOP_INSET,
   },
   errorText: {
     fontSize: 16,
@@ -344,14 +357,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     marginBottom: 12,
-  },
-  avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
   },
   profileInfo: {
     flex: 1,

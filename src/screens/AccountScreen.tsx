@@ -5,12 +5,13 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  ScrollView,
   Alert,
   ActivityIndicator,
   FlatList,
   Platform,
   Image,
+  Modal,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -26,7 +27,7 @@ type TabType = 'posts' | 'likes' | 'replies';
 
 export default function AccountScreen() {
   const { theme } = useTheme();
-  const { user, refreshUser, login, signup, loginWithGoogle } = useAuth();
+  const { user, refreshUser, updateUserState, login, signup, loginWithGoogle } = useAuth();
   const navigation = useNavigation();
   const [activeTab, setActiveTab] = useState<TabType>('posts');
   const [editingName, setEditingName] = useState(false);
@@ -46,6 +47,11 @@ export default function AccountScreen() {
   const [displayName, setDisplayName] = useState('');
   const [authenticating, setAuthenticating] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [usernameModalVisible, setUsernameModalVisible] = useState(false);
+  const [modalUsername, setModalUsername] = useState('');
+  const [modalChecking, setModalChecking] = useState(false);
+  const [modalAvailable, setModalAvailable] = useState<boolean | null>(null);
+  const [savingModalUsername, setSavingModalUsername] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -64,6 +70,26 @@ export default function AccountScreen() {
       }
     })();
   }, []);
+
+  useEffect(() => {
+    console.log('Username modal effect:', {
+      hasUser: !!user,
+      usernameFinalized: user?.usernameFinalized,
+      modalVisible: usernameModalVisible
+    });
+
+    if (user && user.usernameFinalized === false && !usernameModalVisible) {
+      console.log('Opening username modal');
+      setModalUsername(user.username);
+      setModalAvailable(null);
+      setUsernameModalVisible(true);
+    }
+
+    if ((!user || user.usernameFinalized !== false) && usernameModalVisible) {
+      console.log('Closing username modal via effect');
+      setUsernameModalVisible(false);
+    }
+  }, [user, usernameModalVisible]);
 
   const loadData = async () => {
     if (!user) return;
@@ -85,6 +111,12 @@ export default function AccountScreen() {
           imageUrl: p.imageUrl,
           isRepost: p.isRepost || false,
           repostedAt: p.repostedAt ? new Date(p.repostedAt) : undefined,
+          upvotes: p.upvotes || 0,
+          downvotes: p.downvotes || 0,
+          upvotedBy: p.upvotedBy || [],
+          downvotedBy: p.downvotedBy || [],
+          averageUpvoteNetWorth: p.averageUpvoteNetWorth || 0,
+          averageDownvoteNetWorth: p.averageDownvoteNetWorth || 0,
         }));
         setMyPosts(transformedPosts);
       } else if (activeTab === 'likes') {
@@ -100,6 +132,12 @@ export default function AccountScreen() {
           replies: [],
           replyCount: p.replyCount || 0,
           cryptoVerified: p.cryptoVerified,
+          upvotes: p.upvotes || 0,
+          downvotes: p.downvotes || 0,
+          upvotedBy: p.upvotedBy || [],
+          downvotedBy: p.downvotedBy || [],
+          averageUpvoteNetWorth: p.averageUpvoteNetWorth || 0,
+          averageDownvoteNetWorth: p.averageDownvoteNetWorth || 0,
         }));
         setLikedPosts(transformedPosts);
       } else if (activeTab === 'replies') {
@@ -115,6 +153,12 @@ export default function AccountScreen() {
           replies: [],
           replyCount: p.replyCount || 0,
           cryptoVerified: p.cryptoVerified,
+          upvotes: p.upvotes || 0,
+          downvotes: p.downvotes || 0,
+          upvotedBy: p.upvotedBy || [],
+          downvotedBy: p.downvotedBy || [],
+          averageUpvoteNetWorth: p.averageUpvoteNetWorth || 0,
+          averageDownvoteNetWorth: p.averageDownvoteNetWorth || 0,
         }));
         setReplyPosts(transformedPosts);
       }
@@ -175,16 +219,97 @@ export default function AccountScreen() {
       await apiClient.updateUser(user.id, {
         username: editUsername.trim(),
       });
-      await refreshUser();
       setEditingUsername(false);
       setEditUsername('');
       setUsernameAvailable(null);
+      // Update user state directly instead of relying on refreshUser
+      // which might hang due to BTC calculations
+      updateUserState({ username: editUsername.trim() });
       Alert.alert('Success', 'Username updated!');
+      // Try to refresh in background, but don't block on it
+      refreshUser().catch(error => console.error('Background refresh failed:', error));
     } catch (error: any) {
       Alert.alert('Error', error.message || 'Failed to update username');
       setUsernameAvailable(false);
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Check availability for onboarding modal username input.
+  const checkModalUsernameAvailability = async (value: string) => {
+    if (!user) return;
+    const trimmed = value.trim();
+    if (!trimmed) {
+      setModalAvailable(null);
+      setModalChecking(false);
+      return;
+    }
+    if (trimmed === user.username) {
+      setModalAvailable(true);
+      setModalChecking(false);
+      return;
+    }
+
+    const checkValue = trimmed;
+
+    try {
+      setModalChecking(true);
+      const result = await apiClient.checkUsernameAvailability(trimmed);
+      if (modalUsername.trim() === checkValue) {
+        setModalAvailable(result.available);
+      }
+    } catch (error) {
+      console.error('Error checking username:', error);
+      if (modalUsername.trim() === checkValue) {
+        setModalAvailable(false);
+      }
+    } finally {
+      if (modalUsername.trim() === checkValue) {
+        setModalChecking(false);
+      }
+    }
+  };
+
+  // Update local modal username and trigger availability checks.
+  const handleModalUsernameChange = (value: string) => {
+    setModalUsername(value);
+    checkModalUsernameAvailability(value);
+  };
+
+  // Persist the username chosen in onboarding modal.
+  const handleConfirmUsername = async () => {
+    if (!user) return;
+    const trimmed = modalUsername.trim();
+    if (!trimmed || modalAvailable !== true) {
+      return;
+    }
+
+    try {
+      setSavingModalUsername(true);
+      console.log('Sending username update:', { username: trimmed, usernameFinalized: true });
+      const response = await apiClient.updateUser(user.id, { username: trimmed, usernameFinalized: true });
+      console.log('Username update response:', response);
+      console.log('Current user before update:', user);
+      // Update user state first to trigger modal close
+      updateUserState({ username: trimmed, usernameFinalized: true });
+      console.log('Called updateUserState');
+      // Force close modal
+      setUsernameModalVisible(false);
+      console.log('Set modal visible to false');
+      setSavingModalUsername(false);
+      console.log('Reset saving state');
+      // Show success after modal closes
+      setTimeout(() => {
+        Alert.alert('Success', 'Username updated!');
+      }, 100);
+      // Try to refresh in background, but don't block on it
+      refreshUser().catch(error => console.error('Background refresh failed:', error));
+    } catch (error: any) {
+      console.error('Error confirming username:', error);
+      setSavingModalUsername(false);
+      Alert.alert('Error', error.message || 'Failed to update username');
+      setModalAvailable(false);
     }
   };
 
@@ -341,7 +466,7 @@ export default function AccountScreen() {
       if (!result.canceled && result.assets[0]) {
         setUploadingAvatar(true);
         const response = await apiClient.uploadAvatar(user.id, result.assets[0].uri);
-        
+
         // Update user immediately with the response data
         if (response.user) {
           await refreshUser();
@@ -349,7 +474,7 @@ export default function AccountScreen() {
           // Fallback: refresh from server
           await refreshUser();
         }
-        
+
         Alert.alert('Success', 'Profile picture updated!');
       }
     } catch (error: any) {
@@ -362,82 +487,86 @@ export default function AccountScreen() {
 
   if (!user) {
     return (
-      <ScrollView style={[styles.container, { backgroundColor: theme.colors.background }]}>
-        <View style={styles.loginContainer}>
-          <View style={styles.logoContainer}>
-            <Text style={[styles.logoText, { color: '#00ba7c' }]}>$$$</Text>
-          </View>
-          <Text style={[styles.welcomeText, { color: theme.colors.text }]}>
-            {isLoginMode ? 'Welcome back' : 'Create your account'}
-          </Text>
+      <KeyboardAvoidingView
+        style={[styles.authScreen, { backgroundColor: theme.colors.background }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.authInner}>
+          <View style={styles.loginContainer}>
+            <View style={styles.logoContainer}>
+              <Text style={[styles.logoText, { color: '#00ba7c' }]}>$$$</Text>
+            </View>
+            <Text style={[styles.welcomeText, { color: theme.colors.text }]}>
+              {isLoginMode ? 'Welcome back' : 'Create your account'}
+            </Text>
 
-          {/* Login/Signup Form */}
-          <View style={styles.formContainer}>
-            {!isLoginMode && (
+            {/* Login/Signup Form */}
+            <View style={styles.formContainer}>
+              {!isLoginMode && (
+                <TextInput
+                  style={[styles.input, {
+                    borderColor: theme.colors.inputBorder,
+                    backgroundColor: theme.colors.inputBackground,
+                    color: theme.colors.text,
+                  }]}
+                  placeholder="Display Name (optional)"
+                  value={displayName}
+                  onChangeText={setDisplayName}
+                  placeholderTextColor={theme.colors.placeholder}
+                />
+              )}
               <TextInput
                 style={[styles.input, {
                   borderColor: theme.colors.inputBorder,
                   backgroundColor: theme.colors.inputBackground,
-                  color: theme.colors.text
+                  color: theme.colors.text,
                 }]}
-                placeholder="Display Name (optional)"
-                value={displayName}
-                onChangeText={setDisplayName}
+                placeholder="Username"
+                value={username}
+                onChangeText={setUsername}
                 placeholderTextColor={theme.colors.placeholder}
+                autoCapitalize="none"
+                autoCorrect={false}
               />
-            )}
-            <TextInput
-              style={[styles.input, {
-                borderColor: theme.colors.inputBorder,
-                backgroundColor: theme.colors.inputBackground,
-                color: theme.colors.text
-              }]}
-              placeholder="Username"
-              value={username}
-              onChangeText={setUsername}
-              placeholderTextColor={theme.colors.placeholder}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <TextInput
-              style={[styles.input, {
-                borderColor: theme.colors.inputBorder,
-                backgroundColor: theme.colors.inputBackground,
-                color: theme.colors.text
-              }]}
-              placeholder="Password"
-              value={password}
-              onChangeText={setPassword}
-              placeholderTextColor={theme.colors.placeholder}
-              secureTextEntry
-              autoCapitalize="none"
-            />
-            <TouchableOpacity
-              style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
-              onPress={isLoginMode ? handleLogin : handleSignup}
-              disabled={authenticating || !username.trim() || !password.trim()}
-            >
-              {authenticating ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.primaryButtonText}>
-                  {isLoginMode ? 'Login' : 'Sign Up'}
-                </Text>
-              )}
-            </TouchableOpacity>
+              <TextInput
+                style={[styles.input, {
+                  borderColor: theme.colors.inputBorder,
+                  backgroundColor: theme.colors.inputBackground,
+                  color: theme.colors.text,
+                }]}
+                placeholder="Password"
+                value={password}
+                onChangeText={setPassword}
+                placeholderTextColor={theme.colors.placeholder}
+                secureTextEntry
+                autoCapitalize="none"
+              />
+              <TouchableOpacity
+                style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
+                onPress={isLoginMode ? handleLogin : handleSignup}
+                disabled={authenticating || !username.trim() || !password.trim()}
+              >
+                {authenticating ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.primaryButtonText}>
+                    {isLoginMode ? 'Login' : 'Sign Up'}
+                  </Text>
+                )}
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => setIsLoginMode(!isLoginMode)}
-              style={styles.switchModeButton}
-            >
-              <Text style={[styles.switchModeText, { color: theme.colors.textSecondary }]}>
-                {isLoginMode ? "Don't have an account? Sign up" : 'Already have an account? Login'}
-              </Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setIsLoginMode(!isLoginMode)}
+                style={styles.switchModeButton}
+              >
+                <Text style={[styles.switchModeText, { color: theme.colors.textSecondary }]}>
+                  {isLoginMode ? "Don't have an account? Sign up" : 'Already have an account? Login'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
-          {/* SSO Options */}
-          <View style={styles.ssoContainer}>
+          <View style={[styles.ssoFooter, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.background }]}>
             <View style={styles.dividerContainer}>
               <View style={[styles.dividerLine, { backgroundColor: theme.colors.border }]} />
               <Text style={[styles.dividerText, { color: theme.colors.textSecondary, backgroundColor: theme.colors.background }]}>OR</Text>
@@ -456,7 +585,7 @@ export default function AccountScreen() {
             )}
 
             <TouchableOpacity
-              style={[styles.ssoButton, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}
+              style={[styles.ssoButton, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, marginBottom: 0 }]}
               onPress={handleGoogleSignIn}
               disabled={authenticating}
             >
@@ -465,7 +594,7 @@ export default function AccountScreen() {
             </TouchableOpacity>
           </View>
         </View>
-      </ScrollView>
+      </KeyboardAvoidingView>
     );
   }
 
@@ -473,6 +602,56 @@ export default function AccountScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      <Modal
+        visible={usernameModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {}}
+      >
+        <View style={styles.usernameModalBackdrop}>
+          <View style={[styles.usernameModalCard, { backgroundColor: theme.colors.surface }]}>
+            <Text style={[styles.usernameModalTitle, { color: theme.colors.text }]}>Choose your handle</Text>
+            <Text style={[styles.usernameModalSubtitle, { color: theme.colors.textSecondary }]}>Pick a unique username to show in the feed.</Text>
+            <TextInput
+              style={[styles.usernameModalInput, {
+                borderColor: modalAvailable === false ? theme.colors.error : theme.colors.inputBorder,
+                backgroundColor: theme.colors.inputBackground,
+                color: theme.colors.text,
+              }]}
+              value={modalUsername}
+              onChangeText={handleModalUsernameChange}
+              placeholder="username"
+              placeholderTextColor={theme.colors.placeholder}
+              autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={32}
+            />
+            <View style={styles.usernameModalStatusRow}>
+              {modalChecking ? (
+                <ActivityIndicator size="small" color={theme.colors.primary} />
+              ) : modalAvailable === true ? (
+                <Text style={[styles.usernameModalStatus, { color: '#00ba7c' }]}>Looks good!</Text>
+              ) : modalAvailable === false ? (
+                <Text style={[styles.usernameModalStatus, { color: theme.colors.error }]}>Username already taken</Text>
+              ) : (
+                <Text style={[styles.usernameModalStatus, { color: theme.colors.textSecondary }]}>Use letters, numbers, or underscores.</Text>
+              )}
+            </View>
+            <TouchableOpacity
+              style={[styles.usernameModalButton, { backgroundColor: theme.colors.primary }, (modalAvailable !== true || savingModalUsername) && { opacity: 0.5 }]}
+              onPress={handleConfirmUsername}
+              disabled={modalAvailable !== true || savingModalUsername}
+            >
+              {savingModalUsername ? (
+                <ActivityIndicator color="#fff" size="small" />
+              ) : (
+                <Text style={styles.usernameModalButtonText}>Save Username</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       {/* Compact Profile Header */}
       <View style={[styles.profileHeader, { borderBottomColor: theme.colors.border }]}>
         <View style={styles.profileTop}>
@@ -546,10 +725,10 @@ export default function AccountScreen() {
               <View style={styles.editRow}>
                 <TextInput
                   style={[styles.editInput, {
-                    borderColor: usernameAvailable === false 
-                      ? theme.colors.error 
-                      : usernameAvailable === true 
-                      ? '#00ba7c' 
+                    borderColor: usernameAvailable === false
+                      ? theme.colors.error
+                      : usernameAvailable === true
+                      ? '#00ba7c'
                       : theme.colors.inputBorder,
                     backgroundColor: theme.colors.inputBackground,
                     color: theme.colors.text
@@ -670,10 +849,10 @@ export default function AccountScreen() {
                   </Text>
                 </View>
               )}
-              <PostCard 
-                post={item} 
-                onLike={handleLikePost} 
-                onPress={handlePostPress} 
+              <PostCard
+                post={item}
+                onLike={handleLikePost}
+                onPress={handlePostPress}
                 onUserPress={(userId) => navigation.navigate('UserProfile' as never, { userId } as never)}
                 onDelete={handleDelete}
               />
@@ -689,6 +868,13 @@ export default function AccountScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  authScreen: {
+    flex: 1,
+  },
+  authInner: {
+    flex: 1,
+    justifyContent: 'space-between',
   },
   errorText: {
     fontSize: 16,
@@ -824,8 +1010,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   loginContainer: {
-    padding: 24,
+    flex: 1,
+    paddingHorizontal: 24,
     paddingTop: 60,
+    paddingBottom: 32,
   },
   logoContainer: {
     alignItems: 'center',
@@ -870,8 +1058,11 @@ const styles = StyleSheet.create({
   switchModeText: {
     fontSize: 14,
   },
-  ssoContainer: {
-    marginTop: 24,
+  ssoFooter: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: Platform.OS === 'ios' ? 32 : 24,
+    borderTopWidth: 1,
   },
   dividerContainer: {
     flexDirection: 'row',
@@ -912,5 +1103,49 @@ const styles = StyleSheet.create({
   repostIndicatorText: {
     fontSize: 12,
     fontWeight: '500',
+  },
+  usernameModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  usernameModalCard: {
+    width: '100%',
+    borderRadius: 16,
+    padding: 24,
+    gap: 16,
+  },
+  usernameModalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  usernameModalSubtitle: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  usernameModalInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: 16,
+  },
+  usernameModalStatusRow: {
+    minHeight: 20,
+  },
+  usernameModalStatus: {
+    fontSize: 13,
+  },
+  usernameModalButton: {
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  usernameModalButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
   },
 });

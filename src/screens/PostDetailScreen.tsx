@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,11 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
-  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Modal,
+  Dimensions,
 } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,8 +22,11 @@ import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
 import PostCard from '../components/PostCard';
 import { formatNetWorth, getNetWorthStyle } from '../utils/netWorth';
+import TopOverlay from '../components/TopOverlay';
+import { TOP_INSET } from '../constants/layout';
 
 export default function PostDetailScreen() {
+  const SHEET_MIN_HEIGHT = Math.floor(Dimensions.get('window').height * 0.33);
   const { theme, isDark } = useTheme();
   const { user } = useAuth();
   const route = useRoute();
@@ -31,16 +38,60 @@ export default function PostDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
+  const [replyTarget, setReplyTarget] = useState<Post | null>(null);
+  const [replySheetVisible, setReplySheetVisible] = useState(false);
+  const replyInputRef = useRef<TextInput>(null);
+  const scrollRef = useRef<ScrollView>(null);
+
+  // Convert API reply payload into a nested Post object.
+  const mapReplyTree = (replyData: any, parentIdValue: string): Post => ({
+    id: replyData.id,
+    userId: replyData.userId,
+    user: replyData.user,
+    content: replyData.content,
+    createdAt: new Date(replyData.createdAt),
+    likes: replyData.likes,
+    likedBy: replyData.likedBy || [],
+    replies: (replyData.replies || []).map((child: any) => mapReplyTree(child, replyData.id)),
+    replyCount: replyData.replyCount || (replyData.replies ? replyData.replies.length : 0),
+    cryptoVerified: replyData.cryptoVerified,
+    parentId: replyData.parentId || parentIdValue,
+    imageUrl: replyData.imageUrl,
+    upvotes: replyData.upvotes || 0,
+    downvotes: replyData.downvotes || 0,
+    upvotedBy: replyData.upvotedBy || [],
+    downvotedBy: replyData.downvotedBy || [],
+    averageUpvoteNetWorth: replyData.averageUpvoteNetWorth || 0,
+    averageDownvoteNetWorth: replyData.averageDownvoteNetWorth || 0,
+    mentionedUsers: replyData.mentionedUsers,
+    viewCount: replyData.viewCount,
+  });
 
   useEffect(() => {
     loadPost();
   }, [postId]);
 
+useEffect(() => {
+  if (replySheetVisible && replyInputRef.current) {
+    replyInputRef.current.focus();
+  }
+}, [replySheetVisible]);
+
+const openReplySheet = (target?: Post | null) => {
+  setReplyTarget(target ?? null);
+  setReplySheetVisible(true);
+};
+
+const closeReplySheet = () => {
+  setReplySheetVisible(false);
+  setReplyText('');
+};
+
   const loadPost = async () => {
     try {
       setLoading(true);
       const postData = await apiClient.getPostFull(postId);
-      
+
       const mainPost: Post = {
         id: postData.id,
         userId: postData.userId,
@@ -52,24 +103,19 @@ export default function PostDetailScreen() {
         replies: [],
         replyCount: postData.replyCount || 0,
         cryptoVerified: postData.cryptoVerified,
+        upvotes: postData.upvotes || 0,
+        downvotes: postData.downvotes || 0,
+        upvotedBy: postData.upvotedBy || [],
+        downvotedBy: postData.downvotedBy || [],
+        averageUpvoteNetWorth: postData.averageUpvoteNetWorth || 0,
+        averageDownvoteNetWorth: postData.averageDownvoteNetWorth || 0,
       };
 
-      const loadedReplies: Post[] = (postData.replies || []).map((r: any) => ({
-        id: r.id,
-        userId: r.userId,
-        user: r.user,
-        content: r.content,
-        createdAt: new Date(r.createdAt),
-        likes: r.likes,
-        likedBy: r.likedBy || [],
-        replies: [],
-        replyCount: 0,
-        cryptoVerified: r.cryptoVerified,
-        parentId: postId,
-      }));
+      const loadedReplies: Post[] = (postData.replies || []).map((reply: any) => mapReplyTree(reply, postId));
 
       setPost(mainPost);
       setReplies(loadedReplies);
+      setReplyTarget(null);
     } catch (error) {
       console.error('Error loading post:', error);
       Alert.alert('Error', 'Failed to load post');
@@ -84,7 +130,7 @@ export default function PostDetailScreen() {
 
   const handleLike = async (postId: string) => {
     if (!user) return;
-    
+
     try {
       await apiClient.likePost(postId, user.id);
       // Update main post if it's the one being liked
@@ -98,22 +144,7 @@ export default function PostDetailScreen() {
             : [...post.likedBy, user.id],
         });
       } else {
-        // Update reply
-        setReplies((prevReplies) =>
-          prevReplies.map((reply) => {
-            if (reply.id === postId) {
-              const isLiked = reply.likedBy.includes(user.id);
-              return {
-                ...reply,
-                likes: isLiked ? reply.likes - 1 : reply.likes + 1,
-                likedBy: isLiked
-                  ? reply.likedBy.filter((id) => id !== user.id)
-                  : [...reply.likedBy, user.id],
-              };
-            }
-            return reply;
-          })
-        );
+        setReplies((prevReplies) => toggleLikeInReplies(prevReplies, postId, user.id));
       }
     } catch (error) {
       console.error('Error liking post:', error);
@@ -121,8 +152,94 @@ export default function PostDetailScreen() {
     }
   };
 
+  const handleUpvote = async (postId: string) => {
+    if (!user) return;
+
+    try {
+      await apiClient.upvotePost(postId, user.id);
+      await loadPost(); // Reload to get updated vote counts and analytics
+    } catch (error) {
+      console.error('Error upvoting post:', error);
+      Alert.alert('Error', 'Failed to upvote post');
+    }
+  };
+
+  const handleDownvote = async (postId: string) => {
+    if (!user) return;
+
+    try {
+      await apiClient.downvotePost(postId, user.id);
+      await loadPost(); // Reload to get updated vote counts and analytics
+    } catch (error) {
+      console.error('Error downvoting post:', error);
+      Alert.alert('Error', 'Failed to downvote post');
+    }
+  };
+
+  // Render nested replies with indentation.
+  const renderReplyNodes = (items: Post[], depth = 0): JSX.Element[] => {
+    const nodes: JSX.Element[] = [];
+
+    items.forEach((reply) => {
+      const trimmedReply = { ...reply, replies: [] };
+      nodes.push(
+        <View
+          key={reply.id}
+          style={[
+            styles.replyItemContainer,
+            { marginLeft: depth * 16 },
+            replyTarget?.id === reply.id && styles.activeReplyItem,
+          ]}
+        >
+          <PostCard
+            post={trimmedReply}
+            onLike={handleLike}
+            onUserPress={handleUserPress}
+            onUpvote={handleUpvote}
+            onDownvote={handleDownvote}
+            onPress={() => openReplySheet(reply)}
+          />
+        </View>
+      );
+
+      if (reply.replies && reply.replies.length > 0) {
+        nodes.push(...renderReplyNodes(reply.replies, depth + 1));
+      }
+    });
+
+    return nodes;
+  };
+
+  // Toggle like state within nested replies.
+  const toggleLikeInReplies = (items: Post[], targetId: string, userId: string): Post[] => {
+    return items.map((reply) => {
+      if (reply.id === targetId) {
+        const isLiked = reply.likedBy.includes(userId);
+        return {
+          ...reply,
+          likes: isLiked ? reply.likes - 1 : reply.likes + 1,
+          likedBy: isLiked
+            ? reply.likedBy.filter((id) => id !== userId)
+            : [...reply.likedBy, userId],
+        };
+      }
+
+      if (reply.replies && reply.replies.length > 0) {
+        return {
+          ...reply,
+          replies: toggleLikeInReplies(reply.replies, targetId, userId),
+        };
+      }
+
+      return reply;
+    });
+  };
+
   const handleReply = async () => {
     if (!user || !replyText.trim()) return;
+
+    // Dismiss keyboard immediately
+    Keyboard.dismiss();
 
     try {
       setSendingReply(true);
@@ -131,12 +248,14 @@ export default function PostDetailScreen() {
         id: replyId,
         userId: user.id,
         content: replyText.trim(),
-        parentId: postId,
+        parentId: replyTarget ? replyTarget.id : postId,
       });
 
       // Reload replies
       await loadPost();
       setReplyText('');
+      setReplyTarget(null);
+      closeReplySheet();
     } catch (error) {
       console.error('Error replying:', error);
       Alert.alert('Error', 'Failed to post reply');
@@ -169,36 +288,7 @@ export default function PostDetailScreen() {
     );
   };
 
-  const handleDelete = async (postIdToDelete: string) => {
-    if (!user) return;
-
-    Alert.alert(
-      'Delete Post',
-      'Are you sure you want to delete this post? This action cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await apiClient.deletePost(postIdToDelete, user.id);
-              // If deleting the main post, navigate back
-              if (postIdToDelete === postId) {
-                navigation.goBack();
-              } else {
-                // If deleting a reply, reload the post
-                await loadPost();
-              }
-            } catch (error: any) {
-              console.error('Error deleting post:', error);
-              Alert.alert('Error', error.message || 'Failed to delete post');
-            }
-          },
-        },
-      ]
-    );
-  };
+  // Delete disabled
 
   const formatTime = (date: Date): string => {
     const now = new Date();
@@ -230,143 +320,192 @@ export default function PostDetailScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <ScrollView style={styles.scrollView}>
-        {/* Main Post */}
-        <View style={[styles.postContainer, { borderBottomColor: theme.colors.border }]}>
-          <View style={styles.header}>
-            {post.user.avatar ? (
-              <Image source={{ uri: post.user.avatar }} style={styles.avatar} />
-            ) : (
-              <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-                <Ionicons name="person" size={20} color="#fff" />
-              </View>
-            )}
-            <View style={styles.userInfo}>
-              <View style={styles.nameRow}>
-                <Text style={[styles.displayName, { color: theme.colors.text }]}>
-                  {post.user.displayName}
-                </Text>
-                {post.cryptoVerified && (
-                  <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
-                    <Text style={styles.verifiedText}>₿</Text>
+    <KeyboardAvoidingView
+      style={[styles.container, { backgroundColor: theme.colors.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <TopOverlay height={TOP_INSET} />
+      <View style={styles.contentWrapper}>
+        <ScrollView
+          ref={scrollRef}
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Main Post */}
+          <View style={[styles.postContainer, { borderBottomColor: theme.colors.border }]}>
+            <View style={styles.header}>
+              <View style={styles.userInfo}>
+                <View style={styles.nameRowOuter}>
+                  <View style={styles.nameRowInner}>
+                    <Text style={[styles.username, { color: theme.colors.text, fontWeight: '600' }]} numberOfLines={1}>@{post.user.username}</Text>
+                    {post.cryptoVerified && (
+                      <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
+                        <Text style={styles.verifiedText}>₿</Text>
+                      </View>
+                    )}
+                    <Text style={[styles.time, { color: theme.colors.textSecondary }]}>· {formatTime(post.createdAt)}</Text>
                   </View>
-                )}
-                <Text style={[styles.username, { color: theme.colors.textSecondary }]}>
-                  @{post.user.username}
-                </Text>
-                <Text style={[styles.time, { color: theme.colors.textSecondary }]}>
-                  · {formatTime(post.createdAt)}
-                </Text>
+                  {(() => {
+                    const value = Math.floor(post.user.netWorth);
+                    let color = theme.colors.text;
+                    let bg = theme.colors.surface;
+                    let border = theme.colors.border;
+                    let fontSize = 18;
+                    let fontWeight: any = '700';
+                    if (value <= 0) { color = theme.colors.textSecondary; bg = isDark ? '#1f2226' : '#eef1f4'; border = isDark ? '#2f3336' : '#e1e8ed'; }
+                    else if (value <= 25000) { color = '#CD7F32'; bg = isDark ? 'rgba(205,127,50,0.15)' : 'rgba(205,127,50,0.12)'; border = 'rgba(205,127,50,0.35)'; }
+                    else if (value <= 99999) { color = '#C0C0C0'; bg = isDark ? 'rgba(192,192,192,0.15)' : 'rgba(192,192,192,0.12)'; border = 'rgba(192,192,192,0.35)'; }
+                    else if (value <= 999999) { color = '#FFD700'; bg = isDark ? 'rgba(255,215,0,0.15)' : 'rgba(255,215,0,0.12)'; border = 'rgba(255,215,0,0.35)'; fontSize = 20; }
+                    else { color = '#E5E4E2'; bg = isDark ? 'rgba(229,228,226,0.18)' : 'rgba(90,90,90,0.08)'; border = isDark ? 'rgba(229,228,226,0.4)' : 'rgba(120,120,120,0.25)'; fontSize = 22; }
+                    return (
+                      <View style={{ paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14, borderWidth: 1, backgroundColor: bg, borderColor: border }}>
+                        <Text style={{ color, fontSize, fontWeight }}>{formatNetWorth(post.user.netWorth)}</Text>
+                      </View>
+                    );
+                  })()}
+                </View>
               </View>
-              <Text style={[styles.netWorth, getNetWorthStyle(post.user.netWorth, isDark)]}>
-                {formatNetWorth(post.user.netWorth)}
-              </Text>
+              {/* Delete disabled */}
             </View>
-            {user && post.userId === user.id && (
+            <Text style={[styles.content, { color: theme.colors.text }]}>{post.content}</Text>
+            <View style={styles.actions}>
               <TouchableOpacity
-                style={styles.deleteButton}
-                onPress={() => handleDelete(post.id)}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={styles.actionButton}
+                onPress={() => handleLike(post.id)}
               >
-                <Ionicons name="trash-outline" size={18} color={theme.colors.textSecondary} />
+                <Ionicons
+                  name={post.likedBy.includes(user?.id || '') ? 'trending-up' : 'trending-up-outline'}
+                  size={20}
+                  color={post.likedBy.includes(user?.id || '') ? '#00ba7c' : theme.colors.textSecondary}
+                />
+                <Text style={[styles.actionText, { color: theme.colors.textSecondary }, post.likedBy.includes(user?.id || '') && { color: '#00ba7c' }]}>
+                  {post.likes}
+                </Text>
               </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={() => handleDownvote(post.id)}
+              >
+                <Ionicons
+                  name={post.downvotedBy?.includes(user?.id || '') ? 'trending-down' : 'trending-down-outline'}
+                  size={20}
+                  color={post.downvotedBy?.includes(user?.id || '') ? theme.colors.error : theme.colors.textSecondary}
+                />
+                <Text style={[styles.actionText, { color: theme.colors.textSecondary }, post.downvotedBy?.includes(user?.id || '') && { color: theme.colors.error }]}>
+                  {post.downvotes}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={() => openReplySheet(null)}
+              >
+                <Ionicons name="chatbubble-outline" size={20} color={theme.colors.textSecondary} />
+                <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>
+                  {replies.length}
+                </Text>
+              </TouchableOpacity>
+
+            </View>
+
+            {/* Net Worth Analytics */}
+            {((post.upvotes && post.upvotes > 0) || (post.downvotes && post.downvotes > 0)) && (
+              <View style={[styles.analyticsContainer, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
+                <Text style={[styles.analyticsTitle, { color: theme.colors.text }]}>Voting Analytics</Text>
+                <View style={styles.analyticsRow}>
+                  {post.upvotes && post.upvotes > 0 && (
+                    <View style={styles.analyticsItem}>
+                      <View style={styles.analyticsLabel}>
+                        <Ionicons name="trending-up" size={16} color="#00ba7c" />
+                        <Text style={[styles.analyticsLabelText, { color: theme.colors.textSecondary }]}>
+                          Upvoters
+                        </Text>
+                      </View>
+                      <Text style={[styles.analyticsValue, getNetWorthStyle(post.averageUpvoteNetWorth || 0, isDark)]}>
+                        Avg: {formatNetWorth(post.averageUpvoteNetWorth || 0)}
+                      </Text>
+                    </View>
+                  )}
+                  {post.downvotes && post.downvotes > 0 && (
+                    <View style={styles.analyticsItem}>
+                      <View style={styles.analyticsLabel}>
+                        <Ionicons name="trending-down" size={16} color={theme.colors.error} />
+                        <Text style={[styles.analyticsLabelText, { color: theme.colors.textSecondary }]}>
+                          Downvoters
+                        </Text>
+                      </View>
+                      <Text style={[styles.analyticsValue, getNetWorthStyle(post.averageDownvoteNetWorth || 0, isDark)]}>
+                        Avg: {formatNetWorth(post.averageDownvoteNetWorth || 0)}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </View>
             )}
           </View>
-          <Text style={[styles.content, { color: theme.colors.text }]}>{post.content}</Text>
-          
-          <View style={styles.actions}>
-            <TouchableOpacity
-              style={styles.actionButton}
-              onPress={() => handleLike(post.id)}
-            >
-              <Ionicons
-                name={post.likedBy.includes(user?.id || '') ? 'heart' : 'heart-outline'}
-                size={20}
-                color={post.likedBy.includes(user?.id || '') ? theme.colors.error : theme.colors.textSecondary}
-              />
-              <Text style={[
-                styles.actionText,
-                { color: theme.colors.textSecondary },
-                post.likedBy.includes(user?.id || '') && { color: theme.colors.error }
-              ]}>
-                {post.likes}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionButton}>
-              <Ionicons name="chatbubble-outline" size={20} color={theme.colors.textSecondary} />
-              <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>
-                {replies.length}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionButton} onPress={handleRepost}>
-              <Ionicons name="repeat-outline" size={20} color={theme.colors.textSecondary} />
-              <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>Repost</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
 
-        {/* Reply Input */}
-        {user && (
-          <View style={[styles.replyInputContainer, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
-            <View style={styles.replyInputRow}>
-              {user.avatar ? (
-                <Image source={{ uri: user.avatar }} style={styles.replyAvatar} />
-              ) : (
-                <View style={[styles.replyAvatar, { backgroundColor: '#888' }]}>
-                  <Ionicons name="person" size={16} color="#fff" />
-                </View>
-              )}
-              <View style={styles.replyInputWrapper}>
-                <TextInput
-                  style={[styles.replyInput, {
-                    borderColor: theme.colors.inputBorder,
-                    backgroundColor: theme.colors.inputBackground,
-                    color: theme.colors.text
-                  }]}
-                  placeholder="Write a reply..."
-                  multiline
-                  value={replyText}
-                  onChangeText={setReplyText}
-                  placeholderTextColor={theme.colors.placeholder}
-                />
-                <TouchableOpacity
-                  onPress={handleReply}
-                  style={[
-                    styles.replyButton,
-                    { backgroundColor: theme.colors.primary },
-                    (!replyText.trim() || sendingReply) && { opacity: 0.5 }
-                  ]}
-                  disabled={!replyText.trim() || sendingReply}
-                >
-                  {sendingReply ? (
-                    <ActivityIndicator color="#fff" size="small" />
-                  ) : (
-                    <Ionicons name="send" size={18} color="#fff" />
-                  )}
+          {/* Inline reply composer removed - using modal sheet */}
+
+          {/* Replies */}
+          {replies.length > 0 && (
+            <View style={styles.repliesContainer}>
+              <Text style={[styles.repliesTitle, { color: theme.colors.text }]}>Replies</Text>
+              {renderReplyNodes(replies)}
+            </View>
+          )}
+        </ScrollView>
+      </View>
+
+      {/* Reply Modal Sheet */}
+      {user && (
+        <Modal visible={replySheetVisible} transparent animationType="slide" onRequestClose={closeReplySheet}>
+          <View style={styles.sheetBackdrop}>
+            <View style={[styles.sheetCard, { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border, minHeight: SHEET_MIN_HEIGHT }]}>
+              <View style={styles.sheetHeader}>
+                <Text style={[styles.sheetTitle, { color: theme.colors.text }]}>
+                  Replying to @{(replyTarget?.user?.username) || post.user.username}
+                </Text>
+                <TouchableOpacity onPress={closeReplySheet}>
+                  <Ionicons name="close" size={22} color={theme.colors.textSecondary} />
                 </TouchableOpacity>
               </View>
+              <View style={styles.replyInputRow}>
+                <View style={styles.replyInputWrapper}>
+                  <TextInput
+                    ref={replyInputRef}
+                    style={[styles.replyInput, {
+                      borderColor: theme.colors.inputBorder,
+                      backgroundColor: theme.colors.inputBackground,
+                      color: theme.colors.text
+                    }]}
+                    placeholder="Write a reply..."
+                    multiline
+                    value={replyText}
+                    onChangeText={setReplyText}
+                    placeholderTextColor={theme.colors.placeholder}
+                  />
+                  <TouchableOpacity
+                    onPress={handleReply}
+                    style={[
+                      styles.replyButton,
+                      { backgroundColor: theme.colors.primary },
+                      (!replyText.trim() || sendingReply) && { opacity: 0.5 }
+                    ]}
+                    disabled={!replyText.trim() || sendingReply}
+                  >
+                    {sendingReply ? (
+                      <ActivityIndicator color="#fff" size="small" />
+                    ) : (
+                      <Ionicons name="send" size={18} color="#fff" />
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
             </View>
           </View>
-        )}
-
-        {/* Replies */}
-        <View style={styles.repliesContainer}>
-          <Text style={[styles.repliesTitle, { color: theme.colors.text }]}>
-            {replies.length} {replies.length === 1 ? 'Reply' : 'Replies'}
-          </Text>
-          {replies.map((reply) => (
-            <PostCard
-              key={reply.id}
-              post={reply}
-              onLike={handleLike}
-              onUserPress={handleUserPress}
-              onDelete={handleDelete}
-            />
-          ))}
-        </View>
-      </ScrollView>
-    </View>
+        </Modal>
+      )}
+    </KeyboardAvoidingView>
   );
 }
 
@@ -374,8 +513,15 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  contentWrapper: {
+    flex: 1,
+    paddingTop: TOP_INSET,
+  },
   scrollView: {
     flex: 1,
+  },
+  scrollContent: {
+    paddingBottom: 140,
   },
   postContainer: {
     padding: 16,
@@ -390,14 +536,6 @@ const styles = StyleSheet.create({
     padding: 4,
     marginLeft: 'auto',
   },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
   userInfo: {
     flex: 1,
   },
@@ -405,6 +543,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 4,
+  },
+  nameRowOuter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+    width: '100%',
+  },
+  nameRowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    minWidth: 0,
   },
   displayName: {
     fontSize: 16,
@@ -463,13 +614,6 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: 8,
   },
-  replyAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   replyInputWrapper: {
     flex: 1,
     flexDirection: 'row',
@@ -492,11 +636,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  replyButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
   repliesContainer: {
     padding: 16,
   },
@@ -509,6 +648,95 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: 'center',
     marginTop: 50,
+  },
+  postImage: {
+    width: '100%',
+    height: 200,
+    borderRadius: 12,
+    marginTop: 8,
+    marginBottom: 12,
+  },
+  analyticsContainer: {
+    marginTop: 16,
+    padding: 16,
+    borderTopWidth: 1,
+    borderRadius: 8,
+  },
+  analyticsTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 12,
+  },
+  analyticsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    gap: 16,
+  },
+  analyticsItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  analyticsLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  analyticsLabelText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  analyticsValue: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  replyComposer: {
+    borderTopWidth: 1,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
+  },
+  replyingToRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+    gap: 12,
+  },
+  replyingToText: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  replyItemContainer: {
+    marginBottom: 12,
+  },
+  activeReplyItem: {
+    borderLeftWidth: 2,
+    borderLeftColor: '#00ba7c',
+    paddingLeft: 12,
+    backgroundColor: 'rgba(0, 186, 124, 0.05)',
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  sheetCard: {
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    borderTopWidth: 1,
+    padding: 16,
+    minHeight: 0, // placeholder, will be overridden inline where used
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  sheetTitle: {
+    fontSize: 16,
+    fontWeight: '600',
   },
 });
 

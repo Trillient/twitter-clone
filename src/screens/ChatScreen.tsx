@@ -10,16 +10,16 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
-  Image,
 } from 'react-native';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import { Message, User } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUnreadCount } from '../contexts/UnreadCountContext';
 import { apiClient } from '../utils/api';
+import TopOverlay from '../components/TopOverlay';
+import { TOP_INSET } from '../constants/layout';
 
 export default function ChatScreen() {
   const { theme } = useTheme();
@@ -34,20 +34,9 @@ export default function ChatScreen() {
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [otherUser, setOtherUser] = useState<User | null>(null);
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [selectedImageType, setSelectedImageType] = useState<string | null>(null);
   const flatListRef = React.useRef<FlatList>(null);
 
   useEffect(() => {
-    // Request permissions for image picker
-    (async () => {
-      if (Platform.OS !== 'web') {
-        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (status !== 'granted') {
-          Alert.alert('Permission needed', 'Sorry, we need camera roll permissions to send photos!');
-        }
-      }
-    })();
   }, []);
 
   const loadOtherUser = useCallback(async () => {
@@ -133,7 +122,7 @@ export default function ChatScreen() {
   );
 
   const handleSend = async () => {
-    if (!user || (!messageText.trim() && !selectedImage)) return;
+    if (!user || !messageText.trim()) return;
 
     try {
       setSending(true);
@@ -141,8 +130,6 @@ export default function ChatScreen() {
         user.id,
         otherUserId,
         messageText.trim(),
-        selectedImage || undefined,
-        selectedImageType || undefined
       );
       const newMessage: Message = {
         id: message.id,
@@ -157,8 +144,6 @@ export default function ChatScreen() {
       };
       setMessages([...messages, newMessage]);
       setMessageText('');
-      setSelectedImage(null);
-      setSelectedImageType(null);
       // Scroll to bottom after sending
       setTimeout(() => {
         flatListRef.current?.scrollToEnd({ animated: true });
@@ -168,25 +153,6 @@ export default function ChatScreen() {
       Alert.alert('Error', 'Failed to send message');
     } finally {
       setSending(false);
-    }
-  };
-
-  const handlePickImage = async () => {
-    try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: 'images',
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.8,
-      });
-
-      if (!result.canceled && result.assets[0]) {
-        setSelectedImage(result.assets[0].uri);
-        setSelectedImageType(result.assets[0].mimeType || 'image/jpeg');
-      }
-    } catch (error) {
-      console.error('Error picking image:', error);
-      Alert.alert('Error', 'Failed to pick image');
     }
   };
 
@@ -273,10 +239,12 @@ export default function ChatScreen() {
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: theme.colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
     >
+      {/* <TopOverlay height={TOP_INSET} /> */}
       {/* User Profile Header */}
-      {otherUser && (
+      {/* This is now handled by the navigation header */}
+      {/* {otherUser && (
         <View style={[styles.profileHeader, { borderBottomColor: theme.colors.border }]}>
           {otherUser.avatar ? (
             <Image source={{ uri: otherUser.avatar }} style={styles.profileAvatar} />
@@ -301,13 +269,14 @@ export default function ChatScreen() {
             </Text>
           </View>
         </View>
-      )}
+      )} */}
       <FlatList
         ref={flatListRef}
         data={messages}
         keyExtractor={(item) => item.id}
         contentContainerStyle={[
           styles.messagesList,
+          { paddingTop: TOP_INSET + 60, paddingBottom: 160 }, // Added 60 for header height
           messages.length === 0 && styles.emptyMessagesList
         ]}
         ListEmptyComponent={
@@ -327,16 +296,8 @@ export default function ChatScreen() {
             >
               <View style={[
                 styles.messageBubble,
-                item.imageUrl && styles.messageBubbleWithImage,
                 { backgroundColor: isSent ? theme.colors.primary : theme.colors.surface }
               ]}>
-                {item.imageUrl && (
-                  <Image
-                    source={{ uri: item.imageUrl }}
-                    style={styles.messageImage}
-                    resizeMode="cover"
-                  />
-                )}
                 {item.content && (
                   <Text style={[styles.messageText, { color: isSent ? '#fff' : theme.colors.text }]}>
                     {item.content}
@@ -357,7 +318,7 @@ export default function ChatScreen() {
                     styles.messageTime,
                     {
                       color: isSent ? '#fff' : theme.colors.textSecondary,
-                      opacity: 0.7
+                      opacity: 0.7,
                     }
                   ]}>
                     {formatTime(item.createdAt)}
@@ -370,27 +331,7 @@ export default function ChatScreen() {
         onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
       />
       <View style={[styles.inputContainer, { borderTopColor: theme.colors.border }]}>
-        {selectedImage && (
-          <View style={styles.selectedImageContainer}>
-            <Image source={{ uri: selectedImage }} style={styles.selectedImagePreview} />
-            <TouchableOpacity
-              onPress={() => {
-                setSelectedImage(null);
-                setSelectedImageType(null);
-              }}
-              style={styles.removeImageButton}
-            >
-              <Ionicons name="close-circle" size={24} color={theme.colors.error || '#ff4444'} />
-            </TouchableOpacity>
-          </View>
-        )}
         <View style={styles.inputRow}>
-          <TouchableOpacity
-            onPress={handlePickImage}
-            style={[styles.attachButton, { backgroundColor: theme.colors.surface }]}
-          >
-            <Ionicons name="image-outline" size={24} color={theme.colors.primary} />
-          </TouchableOpacity>
           <TextInput
             style={[styles.input, {
               borderColor: theme.colors.inputBorder,
@@ -408,9 +349,9 @@ export default function ChatScreen() {
             style={[
               styles.sendButton,
               { backgroundColor: theme.colors.primary },
-              ((!messageText.trim() && !selectedImage) || sending) && { opacity: 0.5 }
+              (!messageText.trim() || sending) && { opacity: 0.5 }
             ]}
-            disabled={(!messageText.trim() && !selectedImage) || sending}
+            disabled={!messageText.trim() || sending}
           >
             {sending ? (
               <ActivityIndicator color="#fff" />
@@ -427,48 +368,6 @@ export default function ChatScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  profileHeader: {
-    flexDirection: 'row',
-    padding: 12,
-    borderBottomWidth: 1,
-    alignItems: 'center',
-  },
-  profileAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    marginRight: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  profileInfo: {
-    flex: 1,
-  },
-  profileHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 2,
-  },
-  profileName: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginRight: 4,
-  },
-  verifiedBadge: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  verifiedText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: 'bold',
-  },
-  profileUsername: {
-    fontSize: 14,
   },
   messagesList: {
     padding: 16,
@@ -503,21 +402,9 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     minWidth: 50,
   },
-  messageBubbleWithImage: {
-    maxWidth: '85%',
-    padding: 8,
-    minWidth: 280,
-  },
   messageText: {
     fontSize: 16,
     marginBottom: 4,
-  },
-  messageImage: {
-    width: 280,
-    height: 280,
-    borderRadius: 12,
-    backgroundColor: '#f0f0f0',
-    marginBottom: 8,
   },
   messageTimeContainer: {
     flexDirection: 'row',
@@ -542,35 +429,16 @@ const styles = StyleSheet.create({
     marginRight: 2,
   },
   inputContainer: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: Platform.OS === 'ios' ? 32 : 12,
     borderTopWidth: 1,
-  },
-  selectedImageContainer: {
-    position: 'relative',
-    marginBottom: 12,
-    alignSelf: 'flex-start',
-  },
-  selectedImagePreview: {
-    width: 100,
-    height: 100,
-    borderRadius: 8,
-  },
-  removeImageButton: {
-    position: 'absolute',
-    top: -8,
-    right: -8,
+    marginBottom: 80,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 12,
-  },
-  attachButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   input: {
     flex: 1,

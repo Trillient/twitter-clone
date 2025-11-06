@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
-  Image,
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,6 +14,8 @@ import { Conversation } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
+import TopOverlay from '../components/TopOverlay';
+import { TOP_INSET } from '../constants/layout';
 
 export default function ConversationsScreen() {
   const { theme } = useTheme();
@@ -71,32 +72,32 @@ export default function ConversationsScreen() {
 
   const formatLastMessage = (conversation: Conversation): string => {
     if (!conversation.lastMessageTime) return '';
-    
+
     const isFromCurrentUser = conversation.lastMessageSenderId === user?.id;
     const hasImage = Boolean(conversation.lastMessageImageUrl);
     const hasText = Boolean(conversation.lastMessage && conversation.lastMessage.trim());
-    
+
     if (hasImage && !hasText) {
       // Image only
       return isFromCurrentUser ? 'You sent an image' : `${conversation.user.displayName} sent an image`;
     } else if (hasImage && hasText) {
       // Image with text
-      const preview = conversation.lastMessage.length > 50 
+      const preview = conversation.lastMessage.length > 50
         ? conversation.lastMessage.substring(0, 50) + '...'
         : conversation.lastMessage;
-      return isFromCurrentUser 
-        ? `You: ${preview}` 
+      return isFromCurrentUser
+        ? `You: ${preview}`
         : `${conversation.user.displayName}: ${preview}`;
     } else if (hasText) {
       // Text only
-      const preview = conversation.lastMessage.length > 50 
+      const preview = conversation.lastMessage.length > 50
         ? conversation.lastMessage.substring(0, 50) + '...'
         : conversation.lastMessage;
-      return isFromCurrentUser 
-        ? `You: ${preview}` 
+      return isFromCurrentUser
+        ? `You: ${preview}`
         : `${conversation.user.displayName}: ${preview}`;
     }
-    
+
     return '';
   };
 
@@ -123,6 +124,7 @@ export default function ConversationsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      <TopOverlay height={TOP_INSET} />
       <FlatList
         data={conversations}
         keyExtractor={(item) => item.userId}
@@ -131,13 +133,6 @@ export default function ConversationsScreen() {
             style={[styles.conversationItem, { borderBottomColor: theme.colors.border }]}
             onPress={() => handleConversationPress(item)}
           >
-            {item.user.avatar ? (
-              <Image source={{ uri: item.user.avatar }} style={styles.avatar} />
-            ) : (
-              <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-                <Ionicons name="person" size={20} color="#fff" />
-              </View>
-            )}
             <View style={styles.conversationContent}>
               <View style={styles.conversationHeader}>
                 <Text style={[styles.userName, { color: theme.colors.text }]}>
@@ -171,6 +166,7 @@ export default function ConversationsScreen() {
             </Text>
           </View>
         }
+        contentContainerStyle={{ paddingBottom: 120, paddingHorizontal: 16, paddingTop: TOP_INSET + 30 }}
       />
     </View>
   );
@@ -180,18 +176,12 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  // top fade handled by TopOverlay
   conversationItem: {
     flexDirection: 'row',
+    alignItems: 'center',
     padding: 16,
     borderBottomWidth: 1,
-  },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
   },
   conversationContent: {
     flex: 1,
@@ -233,10 +223,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   emptyContainer: {
-    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingTop: 100,
+    paddingTop: 40,
   },
   emptyText: {
     marginTop: 16,

@@ -12,6 +12,7 @@ interface AuthContextType {
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  updateUserState: (updates: Partial<User>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -82,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const { signInWithGoogle } = await import('../utils/auth');
       const googleResult = await signInWithGoogle();
-      
+
       if (!googleResult) {
         throw new Error('Google sign-in was cancelled');
       }
@@ -106,11 +107,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     apiClient.setToken(null);
   };
 
+  const updateUserState = (updates: Partial<User>) => {
+    setUser(prev => {
+      if (!prev) return null;
+      const updated = { ...prev, ...updates };
+      // Persist to storage
+      AsyncStorage.setItem(USER_KEY, JSON.stringify(updated)).catch(err =>
+        console.error('Failed to persist user update:', err)
+      );
+      return updated;
+    });
+  };
+
   const refreshUser = async () => {
     try {
       const response = await apiClient.getCurrentUser();
       const userData = response.user;
-      
+
       // If user has BTC address, update net worth
       if (userData.btcAddress && userData.cryptoVerified) {
         try {
@@ -130,7 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // Continue with existing user data if BTC update fails
         }
       }
-      
+
       setUser(userData);
       await AsyncStorage.setItem(USER_KEY, JSON.stringify(userData));
     } catch (error) {
@@ -139,7 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, signup, loginWithGoogle, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, token, loading, login, signup, loginWithGoogle, logout, refreshUser, updateUserState }}>
       {children}
     </AuthContext.Provider>
   );

@@ -15,6 +15,9 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
 import { isValidBitcoinAddress, calculateNetWorthFromBTC } from '../utils/bitcoin';
+import { isValidEthereumAddress, calculateNetWorthFromETH } from '../utils/ethereum';
+import TopOverlay from '../components/TopOverlay';
+import { TOP_INSET } from '../constants/layout';
 
 export default function CryptoScreen() {
   const { theme } = useTheme();
@@ -22,6 +25,9 @@ export default function CryptoScreen() {
   const [btcAddress, setBtcAddress] = useState('');
   const [showBtcInput, setShowBtcInput] = useState(false);
   const [validating, setValidating] = useState(false);
+  const [ethAddress, setEthAddress] = useState('');
+  const [showEthInput, setShowEthInput] = useState(false);
+  const [validatingEth, setValidatingEth] = useState(false);
 
   const handleVerifyBTC = async () => {
     if (!user) return;
@@ -39,17 +45,17 @@ export default function CryptoScreen() {
 
     try {
       setValidating(true);
-      
+
       // Calculate net worth from Bitcoin balance
       const netWorth = await calculateNetWorthFromBTC(btcAddress.trim());
-      
+
       // Update user with address and calculated net worth
       await apiClient.updateUser(user.id, {
         btcAddress: btcAddress.trim(),
         cryptoVerified: true,
         netWorth: netWorth,
       });
-      
+
       await refreshUser();
       setShowBtcInput(false);
       setBtcAddress('');
@@ -94,6 +100,76 @@ export default function CryptoScreen() {
     );
   };
 
+  const handleVerifyETH = async () => {
+    if (!user) return;
+
+    if (!ethAddress.trim()) {
+      Alert.alert('Error', 'Please enter an Ethereum address');
+      return;
+    }
+
+    // Validate address
+    if (!isValidEthereumAddress(ethAddress.trim())) {
+      Alert.alert('Error', 'Invalid Ethereum address format');
+      return;
+    }
+
+    try {
+      setValidatingEth(true);
+
+      // Calculate net worth from Ethereum balance
+      const netWorth = await calculateNetWorthFromETH(ethAddress.trim());
+
+      // Update user with address and calculated net worth
+      await apiClient.updateUser(user.id, {
+        ethAddress: ethAddress.trim(),
+        cryptoVerified: true,
+        netWorth: user.netWorth + netWorth, // Add ETH worth to existing
+      });
+
+      await refreshUser();
+      setShowEthInput(false);
+      setEthAddress('');
+      Alert.alert('Success', `ETH address linked! Net worth updated to $${(user.netWorth + netWorth).toFixed(2)}`);
+    } catch (error: any) {
+      console.error('Error linking ETH address:', error);
+      Alert.alert('Error', error.message || 'Failed to link ETH address');
+    } finally {
+      setValidatingEth(false);
+    }
+  };
+
+  const handleUnlinkETH = async () => {
+    if (!user) return;
+
+    Alert.alert(
+      'Unlink ETH Address',
+      'Are you sure you want to unlink your Ethereum address?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Unlink',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setValidatingEth(true);
+              await apiClient.updateUser(user.id, {
+                ethAddress: null,
+              });
+              await refreshUser();
+              Alert.alert('Success', 'ETH address unlinked successfully');
+            } catch (error: any) {
+              console.error('Error unlinking ETH address:', error);
+              Alert.alert('Error', error.message || 'Failed to unlink ETH address');
+            } finally {
+              setValidatingEth(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleCryptoLink = () => {
     // Open crypto link - you can customize this URL
     const cryptoUrl = 'https://bitcoin.org';
@@ -103,7 +179,9 @@ export default function CryptoScreen() {
   };
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: theme.colors.background }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      <TopOverlay height={TOP_INSET} />
+      <ScrollView contentContainerStyle={styles.scrollContent}>
       {/* Crypto Link */}
       <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
         <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>Crypto</Text>
@@ -112,19 +190,19 @@ export default function CryptoScreen() {
           onPress={handleCryptoLink}
         >
           <View style={styles.linkContent}>
-            <Ionicons 
-              name="logo-bitcoin" 
-              size={24} 
-              color={theme.colors.verified} 
+            <Ionicons
+              name="logo-bitcoin"
+              size={24}
+              color={theme.colors.verified}
             />
             <Text style={[styles.linkText, { color: theme.colors.text }]}>
               Learn More About Bitcoin
             </Text>
           </View>
-          <Ionicons 
-            name="chevron-forward" 
-            size={20} 
-            color={theme.colors.textSecondary} 
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color={theme.colors.textSecondary}
           />
         </TouchableOpacity>
       </View>
@@ -205,13 +283,100 @@ export default function CryptoScreen() {
           )}
         </View>
       )}
-    </ScrollView>
+
+      {/* ETH Address */}
+      {user && (
+        <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>Ethereum Address</Text>
+          {!user.ethAddress ? (
+            <>
+              {showEthInput ? (
+                <View style={styles.btcInputContainer}>
+                  <TextInput
+                    style={[styles.btcInput, {
+                      borderColor: theme.colors.inputBorder,
+                      backgroundColor: theme.colors.inputBackground,
+                      color: theme.colors.text
+                    }]}
+                    placeholder="Enter ETH address (0x...)"
+                    value={ethAddress}
+                    onChangeText={setEthAddress}
+                    placeholderTextColor={theme.colors.placeholder}
+                  />
+                  <View style={styles.btcActions}>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setShowEthInput(false);
+                        setEthAddress('');
+                      }}
+                      style={styles.cancelButton}
+                      disabled={validatingEth}
+                    >
+                      <Text style={[styles.cancelText, { color: theme.colors.textSecondary }]}>Cancel</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleVerifyETH}
+                      style={[styles.verifyButton, { backgroundColor: theme.colors.primary }, validatingEth && { opacity: 0.5 }]}
+                      disabled={validatingEth}
+                    >
+                      {validatingEth ? (
+                        <ActivityIndicator color="#fff" />
+                      ) : (
+                        <Text style={styles.verifyButtonText}>Link Address</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={[styles.btcHint, { color: theme.colors.textSecondary }]}>
+                    Enter your Ethereum address to link it to your account
+                  </Text>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.verifyButton, { backgroundColor: theme.colors.primary }]}
+                  onPress={() => setShowEthInput(true)}
+                >
+                  <Text style={styles.verifyButtonText}>Link ETH Address</Text>
+                </TouchableOpacity>
+              )}
+            </>
+          ) : (
+            <View style={styles.verifiedContainer}>
+              <View style={[styles.verifiedBadge, { backgroundColor: '#627EEA' }]}>
+                <Text style={styles.verifiedText}>Ξ Linked</Text>
+              </View>
+              <Text style={[styles.verifiedInfo, { color: theme.colors.text }]}>
+                ETH Address: {user.ethAddress.substring(0, 10)}...{user.ethAddress.substring(user.ethAddress.length - 8)}
+              </Text>
+              <TouchableOpacity
+                style={[styles.unlinkButton, { borderColor: theme.colors.error }]}
+                onPress={handleUnlinkETH}
+              >
+                <Text style={[styles.unlinkText, { color: theme.colors.error }]}>Unlink ETH Address</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      )}
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  topFade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 120,
+    zIndex: 1,
+  },
+  scrollContent: {
+    paddingTop: TOP_INSET,
+    paddingBottom: 120,
   },
   section: {
     padding: 16,

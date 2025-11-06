@@ -6,6 +6,12 @@ export interface User {
   netWorth: number;
   cryptoVerified: boolean;
   btcAddress?: string;
+  ethAddress?: string;
+  location?: string;
+  bankRegion?: string; // For Euro/USD bank selection
+  age?: number;
+  gender?: string;
+  usernameFinalized?: boolean;
 }
 
 export interface Post {
@@ -36,6 +42,13 @@ export interface Post {
   mentionedUsers?: string[];
   isRepost?: boolean;
   repostedAt?: Date;
+  viewCount?: number;
+  upvotes?: number;
+  downvotes?: number;
+  upvotedBy?: string[];
+  downvotedBy?: string[];
+  averageUpvoteNetWorth?: number;
+  averageDownvoteNetWorth?: number;
 }
 
 export interface Poll {
@@ -46,6 +59,15 @@ export interface Poll {
   options: PollOption[];
   createdAt: Date;
   expiresAt?: Date;
+  replyCount?: number;
+  replies?: Post[];
+  upvotes?: number;
+  downvotes?: number;
+  upvotedBy?: string[];
+  downvotedBy?: string[];
+  averageUpvoteNetWorth?: number;
+  averageDownvoteNetWorth?: number;
+  viewCount?: number;
 }
 
 export interface PollOption {

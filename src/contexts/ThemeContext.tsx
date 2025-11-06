@@ -76,7 +76,7 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 const THEME_KEY = '@stackd_theme';
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [isDark, setIsDark] = useState(true);
+  const [isDark, setIsDark] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const theme = isDark ? darkTheme : lightTheme;
 

@@ -7,12 +7,12 @@ import {
   Modal,
   ScrollView,
   Animated,
-  Image,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
+import { formatNetWorth, getNetWorthStyle } from '../utils/netWorth';
 
 interface ProfileSidesheetProps {
   visible: boolean;
@@ -21,24 +21,29 @@ interface ProfileSidesheetProps {
 }
 
 export default function ProfileSidesheet({ visible, onClose }: ProfileSidesheetProps) {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const { user } = useAuth();
   const navigation = useNavigation();
   const slideAnim = React.useRef(new Animated.Value(-300)).current;
+  const fadeAnim = React.useRef(new Animated.Value(0)).current;
 
   React.useEffect(() => {
     if (visible) {
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 300,
-        useNativeDriver: true,
-      }).start();
-    } else {
-      Animated.timing(slideAnim, {
-        toValue: -300,
-        duration: 300,
-        useNativeDriver: true,
-      }).start();
+      slideAnim.setValue(-300);
+      fadeAnim.setValue(0);
+      Animated.parallel([
+        Animated.spring(slideAnim, {
+          toValue: 0,
+          tension: 65,
+          friction: 11,
+          useNativeDriver: true,
+        }),
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+      ]).start();
     }
   }, [visible]);
 
@@ -48,8 +53,6 @@ export default function ProfileSidesheet({ visible, onClose }: ProfileSidesheetP
     (navigation as any).navigate(screen);
   };
 
-  if (!visible) return null;
-
   return (
     <Modal
       visible={visible}
@@ -57,15 +60,11 @@ export default function ProfileSidesheet({ visible, onClose }: ProfileSidesheetP
       animationType="none"
       onRequestClose={onClose}
     >
-      <TouchableOpacity
-        style={styles.overlay}
-        activeOpacity={1}
-        onPress={onClose}
-      >
+      <Animated.View style={[styles.overlay, { opacity: fadeAnim }]}>
         <Animated.View
           style={[
             styles.drawer,
-            { 
+            {
               backgroundColor: theme.colors.background,
               transform: [{ translateX: slideAnim }],
             },
@@ -81,13 +80,6 @@ export default function ProfileSidesheet({ visible, onClose }: ProfileSidesheetP
               >
                 <Ionicons name="close" size={24} color={theme.colors.text} />
               </TouchableOpacity>
-              {user?.avatar ? (
-                <Image source={{ uri: user.avatar }} style={styles.avatar} />
-              ) : (
-                <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-                  <Ionicons name="person" size={32} color="#fff" />
-                </View>
-              )}
               {user && (
                 <>
                   <Text style={[styles.displayName, { color: theme.colors.text }]}>
@@ -96,6 +88,15 @@ export default function ProfileSidesheet({ visible, onClose }: ProfileSidesheetP
                   <Text style={[styles.username, { color: theme.colors.textSecondary }]}>
                     @{user.username}
                   </Text>
+                  {/* Net Worth Display */}
+                  <View style={[styles.netWorthContainer, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+                    <Text style={[styles.netWorthLabel, { color: theme.colors.textSecondary }]}>
+                      Net Worth
+                    </Text>
+                    <Text style={[styles.netWorthValue, getNetWorthStyle(user.netWorth, isDark)]}>
+                      {formatNetWorth(user.netWorth)}
+                    </Text>
+                  </View>
                 </>
               )}
             </View>
@@ -135,7 +136,12 @@ export default function ProfileSidesheet({ visible, onClose }: ProfileSidesheetP
             </TouchableOpacity>
           </ScrollView>
         </Animated.View>
-      </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.overlayTouchable}
+          activeOpacity={1}
+          onPress={onClose}
+        />
+      </Animated.View>
     </Modal>
   );
 }
@@ -146,8 +152,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     flexDirection: 'row',
   },
+  overlayTouchable: {
+    flex: 1,
+  },
   drawer: {
-    width: 280,
+    width: 300,
     height: '100%',
     shadowColor: '#000',
     shadowOffset: {
@@ -173,14 +182,6 @@ const styles = StyleSheet.create({
     right: 16,
     padding: 8,
   },
-  avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
   displayName: {
     fontSize: 20,
     fontWeight: 'bold',
@@ -188,6 +189,22 @@ const styles = StyleSheet.create({
   },
   username: {
     fontSize: 16,
+  },
+  netWorthContainer: {
+    marginTop: 16,
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    width: '100%',
+  },
+  netWorthLabel: {
+    fontSize: 14,
+    marginBottom: 4,
+  },
+  netWorthValue: {
+    fontSize: 24,
+    fontWeight: 'bold',
   },
   menuItem: {
     flexDirection: 'row',

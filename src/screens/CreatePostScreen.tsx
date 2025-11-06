@@ -15,8 +15,13 @@ import * as ImagePicker from 'expo-image-picker';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
+import eventBus from '../utils/eventBus';
 
-export default function CreatePostScreen() {
+interface CreatePostScreenProps {
+  isSheet?: boolean;
+}
+
+export default function CreatePostScreen({ isSheet }: CreatePostScreenProps) {
   const { theme } = useTheme();
   const { user } = useAuth();
   const navigation = useNavigation();
@@ -30,9 +35,11 @@ export default function CreatePostScreen() {
 
   useEffect(() => {
     // Remove headerLeft override so back button can show when navigated to
-    navigation.setOptions({
-      headerLeft: undefined,
-    });
+    if (!isSheet) {
+      navigation.setOptions({
+        headerLeft: undefined,
+      });
+    }
     // Request permissions for image picker
     (async () => {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -40,6 +47,16 @@ export default function CreatePostScreen() {
         Alert.alert('Permission needed', 'Sorry, we need camera roll permissions to upload images!');
       }
     })();
+
+    // Reset form when screen is focused
+    const unsubscribe = navigation.addListener('focus', () => {
+      setPollQuestion('');
+      setPollOptions(['', '']);
+      setNewPostText('');
+      setSelectedImage(null);
+    });
+
+    return unsubscribe;
   }, [navigation]);
 
   const handlePickImage = async () => {
@@ -60,6 +77,16 @@ export default function CreatePostScreen() {
     }
   };
 
+  const extractMentions = (text: string): string[] => {
+    const mentionRegex = /@(\w+)/g;
+    const mentions: string[] = [];
+    let match;
+    while ((match = mentionRegex.exec(text)) !== null) {
+      mentions.push(match[1]); // Extract username without @
+    }
+    return [...new Set(mentions)]; // Remove duplicates
+  };
+
   const handlePost = async () => {
     if (!user) return;
 
@@ -76,23 +103,61 @@ export default function CreatePostScreen() {
     try {
       setPosting(true);
       const newPostId = Date.now().toString();
+      const mentionedUsernames = extractMentions(newPostText);
+
       const result = await apiClient.createPost({
         id: newPostId,
         userId: user.id,
         content: newPostText,
         imageUri: selectedImage || undefined,
-      });
+        mentionedUsers: mentionedUsernames.length > 0 ? mentionedUsernames : undefined,
+      } as any);
 
       console.log('Post created successfully:', result);
 
+      // Construct the new post for immediate UI insertion
+      const createdPost: any = {
+        id: newPostId,
+        userId: user.id,
+        user: {
+          id: user.id,
+          username: user.username,
+          displayName: user.displayName,
+          avatar: user.avatar,
+          netWorth: user.netWorth,
+          cryptoVerified: user.cryptoVerified,
+          btcAddress: user.btcAddress,
+        },
+        content: newPostText,
+        createdAt: new Date(),
+        likes: 0,
+        likedBy: [],
+        replies: [],
+        replyCount: 0,
+        cryptoVerified: user.cryptoVerified,
+        imageUrl: result?.imageUrl || null,
+        mentionedUsers: mentionedUsernames,
+        upvotes: 0,
+        downvotes: 0,
+        upvotedBy: [],
+        downvotedBy: [],
+        averageUpvoteNetWorth: 0,
+        averageDownvoteNetWorth: 0,
+      };
+
+      // Emit to feed and close the composer sheet
+      eventBus.emit('post:created', createdPost);
+      eventBus.emit('create:close-sheet', null);
+
+      // Clean up composer inputs
       setNewPostText('');
       setSelectedImage(null);
-      // Navigate to Feed tab after posting (feed will auto-refresh via useFocusEffect)
+
+      // Ensure Feed tab is focused
       const parent = navigation.getParent();
       if (parent) {
         parent.navigate('Feed' as never);
       }
-      Alert.alert('Success', 'Post created successfully!');
     } catch (error) {
       console.error('Error creating post:', error);
       Alert.alert('Error', 'Failed to create post');
@@ -122,14 +187,42 @@ export default function CreatePostScreen() {
         })),
       });
 
+      // Construct the poll object and broadcast so feed can prepend immediately
+      const createdPoll: any = {
+        id: pollId,
+        userId: user.id,
+        user: {
+          id: user.id,
+          username: user.username,
+          displayName: user.displayName,
+          avatar: user.avatar,
+          netWorth: user.netWorth,
+          cryptoVerified: user.cryptoVerified,
+          btcAddress: user.btcAddress,
+        },
+        question: pollQuestion.trim(),
+        options: pollOptions.filter(opt => opt.trim()).map((opt, idx) => ({ id: `option-${pollId}-${idx}`, text: opt.trim(), votes: 0, voters: [], averageNetWorth: 0 })),
+        createdAt: new Date(),
+        expiresAt: undefined,
+        upvotes: 0,
+        downvotes: 0,
+        upvotedBy: [],
+        downvotedBy: [],
+        viewCount: 0,
+        replyCount: 0,
+      };
+
+      eventBus.emit('poll:created', createdPoll);
+      eventBus.emit('create:close-sheet', null);
+
       setPollQuestion('');
       setPollOptions(['', '']);
-      // Navigate to Polls tab after creating poll
+
+      // Ensure Feed tab is focused
       const parent = navigation.getParent();
       if (parent) {
-        parent.navigate('Polls' as never);
+        parent.navigate('Feed' as never);
       }
-      Alert.alert('Success', 'Poll created successfully!');
     } catch (error) {
       console.error('Error creating poll:', error);
       Alert.alert('Error', 'Failed to create poll');
@@ -207,24 +300,6 @@ export default function CreatePostScreen() {
                   onBlur={() => setIsFocused(false)}
                   autoFocus
                 />
-                {selectedImage && (
-                  <View style={styles.imagePreviewContainer}>
-                    <Image source={{ uri: selectedImage }} style={styles.imagePreview} />
-                    <TouchableOpacity
-                      style={styles.removeImageButton}
-                      onPress={() => setSelectedImage(null)}
-                    >
-                      <Ionicons name="close-circle" size={24} color={theme.colors.error} />
-                    </TouchableOpacity>
-                  </View>
-                )}
-                <TouchableOpacity
-                  style={styles.imageButton}
-                  onPress={handlePickImage}
-                >
-                  <Ionicons name="image-outline" size={20} color={theme.colors.primary} />
-                  <Text style={[styles.imageButtonText, { color: theme.colors.primary }]}>Add Image</Text>
-                </TouchableOpacity>
                 <View style={styles.composerActions}>
                   <View style={styles.charCount}>
                     <Text style={[styles.charCountText, {
@@ -236,6 +311,9 @@ export default function CreatePostScreen() {
                   <View style={styles.actionButtons}>
                     <TouchableOpacity
                       onPress={() => {
+                        if (isSheet) {
+                          eventBus.emit('create:close-sheet', null);
+                        }
                         const parent = navigation.getParent();
                         if (parent) {
                           parent.navigate('Feed' as never);
@@ -294,18 +372,23 @@ export default function CreatePostScreen() {
                 placeholderTextColor={theme.colors.placeholder}
               />
             ))}
-            <TouchableOpacity
-              onPress={() => setPollOptions([...pollOptions, ''])}
-              style={styles.addOptionButton}
-            >
-              <Text style={[styles.addOptionText, { color: theme.colors.primary }]}>+ Add Option</Text>
-            </TouchableOpacity>
+            {pollOptions.length < 5 && (
+              <TouchableOpacity
+                onPress={() => setPollOptions([...pollOptions, ''])}
+                style={styles.addOptionButton}
+              >
+                <Text style={[styles.addOptionText, { color: theme.colors.primary }]}>+ Add Option</Text>
+              </TouchableOpacity>
+            )}
             <View style={styles.composerActions}>
               <TouchableOpacity
                 onPress={() => {
+                  if (isSheet) {
+                    eventBus.emit('create:close-sheet', null);
+                  }
                   const parent = navigation.getParent();
                   if (parent) {
-                    parent.navigate('Polls' as never);
+                    parent.navigate('Feed' as never);
                   }
                 }}
                 style={styles.cancelButton}
@@ -342,14 +425,14 @@ const styles = StyleSheet.create({
   },
   modeSelector: {
     flexDirection: 'row',
-    padding: 16,
-    gap: 12,
+    padding: 12,
+    gap: 10,
   },
   modeButton: {
     flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 24,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 20,
     alignItems: 'center',
   },
   modeButtonText: {
@@ -357,7 +440,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   composer: {
-    padding: 16,
+    padding: 12,
   },
   composerHeader: {
     flexDirection: 'row',
@@ -376,10 +459,10 @@ const styles = StyleSheet.create({
   input: {
     borderWidth: 2,
     borderRadius: 12,
-    padding: 12,
-    fontSize: 16,
-    minHeight: 100,
-    marginBottom: 12,
+    padding: 10,
+    fontSize: 15,
+    minHeight: 60,
+    marginBottom: 10,
     textAlignVertical: 'top',
   },
   composerActions: {
@@ -417,9 +500,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   addOptionButton: {
-    padding: 12,
+    padding: 8,
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   addOptionText: {
     fontSize: 16,
