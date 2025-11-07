@@ -1,0 +1,67 @@
+FROM debian:bookworm-slim
+
+# Install dependencies
+RUN apt-get update && apt-get install -y \
+    curl \
+    gnupg \
+    lsb-release \
+    supervisor \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install MySQL
+RUN apt-get update && apt-get install -y \
+    default-mysql-server \
+    default-mysql-client \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Node.js 18
+RUN curl -fsSL https://deb.nodesource.com/setup_18.x | bash - \
+    && apt-get install -y nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install MinIO
+RUN curl -fsSL https://dl.min.io/server/minio/release/linux-amd64/minio -o /usr/local/bin/minio \
+    && chmod +x /usr/local/bin/minio \
+    && curl -fsSL https://dl.min.io/client/mc/release/linux-amd64/mc -o /usr/local/bin/mc \
+    && chmod +x /usr/local/bin/mc
+
+# Create directories
+RUN mkdir -p /data/minio /data/mysql /app /etc/supervisor/conf.d
+
+# Set working directory
+WORKDIR /app
+
+# Copy backend files
+COPY package*.json ./
+COPY tsconfig.json ./
+
+# Install backend dependencies
+RUN npm install
+
+# Copy backend source code
+COPY src ./src
+
+# Copy database schema
+COPY src/db/schema.sql /docker-entrypoint-initdb.d/schema.sql
+
+# Build TypeScript
+RUN npm run build
+
+# Copy supervisord configuration
+COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+
+# Create log directories
+RUN mkdir -p /var/log/mysql /var/log/minio /var/log/backend /var/log/supervisor
+
+# Set proper permissions
+RUN chown -R mysql:mysql /data/mysql
+
+# Copy startup script
+COPY start.sh /start.sh
+RUN chmod +x /start.sh
+
+# Expose ports
+EXPOSE 3000 3306 9000 9001
+
+# Start script
+CMD ["/start.sh"]
