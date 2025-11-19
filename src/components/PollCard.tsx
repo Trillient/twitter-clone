@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { formatNetWorth, getNetWorthStyle } from '../utils/netWorth';
+import PollStatsModal from './PollStatsModal';
+import Avatar from './Avatar';
 
 interface PollCardProps {
   poll: Poll;
@@ -19,11 +21,14 @@ interface PollCardProps {
   onUserPress?: (userId: string) => void;
   onUpvote?: (pollId: string) => void;
   onDownvote?: (pollId: string) => void;
+  onReply?: (pollId: string) => void;
 }
 
-export default function PollCard({ poll, onVote, onPress, onUserPress, onUpvote, onDownvote }: PollCardProps) {
+export default function PollCard({ poll, onVote, onPress, onUserPress, onUpvote, onDownvote, onReply }: PollCardProps) {
   const { theme, isDark } = useTheme();
   const { user } = useAuth();
+  const [statsVisible, setStatsVisible] = useState(false);
+
   const totalVotes = poll.options.reduce((sum, opt) => sum + opt.votes, 0);
   const userVotedOption = user ? poll.options.find((opt) =>
     opt.voters.includes(user.id)
@@ -92,16 +97,19 @@ export default function PollCard({ poll, onVote, onPress, onUserPress, onUpvote,
     };
   };
 
-  const shortUsername = (u: string) => (u && u.length > 10 ? u.slice(0, 10) : u);
-
   return (
     <View style={[styles.container, { borderBottomColor: theme.colors.border }]}>
       <View style={styles.header}>
+        <TouchableOpacity onPress={() => onUserPress?.(poll.user.id)} style={styles.avatarContainer}>
+          <Avatar user={poll.user} size={20} />
+        </TouchableOpacity>
         <View style={styles.userInfo}>
           <View style={styles.nameRowOuter}>
             <View style={styles.nameRow}>
               <TouchableOpacity onPress={() => onUserPress?.(poll.user.id)}>
-                <Text style={[styles.username, { color: theme.colors.text, fontWeight: '600', fontSize: 16 }]}>@{shortUsername(poll.user.username)}</Text>
+                <Text style={[styles.username, { color: theme.colors.text, fontWeight: '600', fontSize: 16 }]}>
+                  {poll.user.displayName || poll.user.username}
+                </Text>
               </TouchableOpacity>
               {poll.user.cryptoVerified && (
                 <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
@@ -154,8 +162,12 @@ export default function PollCard({ poll, onVote, onPress, onUserPress, onUpvote,
                 {/* Show stats if poll has votes */}
                 {showStats && (
                   <View style={styles.optionStats}>
-                    <Text style={[styles.optionNetWorth, avgNetWorthStyle]}>
-                      Avg: {formatNetWorth(avgNetWorth)}
+                    <Text style={[
+                      styles.optionPercentage,
+                      { color: theme.colors.textSecondary },
+                      avgNetWorth > 0 && avgNetWorthStyle
+                    ]}>
+                       {avgNetWorth > 0 ? formatNetWorth(avgNetWorth) : '$0'}
                     </Text>
                   </View>
                 )}
@@ -183,11 +195,11 @@ export default function PollCard({ poll, onVote, onPress, onUserPress, onUpvote,
               onPress={() => onUpvote(poll.id)}
             >
               <Ionicons
-                name={isUpvoted ? 'trending-up' : 'trending-up-outline'}
+                name={isUpvoted ? 'heart' : 'heart-outline'}
                 size={20}
-                color={isUpvoted ? '#00ba7c' : theme.colors.textSecondary}
+                color={isUpvoted ? '#e0245e' : theme.colors.textSecondary}
               />
-              <Text style={[styles.actionText, { color: theme.colors.textSecondary }, isUpvoted && { color: '#00ba7c' }]}>
+              <Text style={[styles.actionText, { color: theme.colors.textSecondary }, isUpvoted && { color: '#e0245e' }]}>
                 {poll.upvotes ?? 0}
               </Text>
             </TouchableOpacity>
@@ -198,28 +210,36 @@ export default function PollCard({ poll, onVote, onPress, onUserPress, onUpvote,
               onPress={() => onDownvote(poll.id)}
             >
               <Ionicons
-                name={isDownvoted ? 'trending-down' : 'trending-down-outline'}
+                name={isDownvoted ? 'heart-dislike' : 'heart-dislike-outline'}
                 size={20}
-                color={isDownvoted ? theme.colors.error : theme.colors.textSecondary}
+                color={isDownvoted ? theme.colors.textSecondary : theme.colors.textSecondary}
               />
-              <Text style={[styles.actionText, { color: theme.colors.textSecondary }, isDownvoted && { color: theme.colors.error }]}>
+              <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>
                 {poll.downvotes ?? 0}
               </Text>
             </TouchableOpacity>
           )}
-          {onPress && (
+          {(onPress || onReply) && (
             <TouchableOpacity
               style={styles.actionButton}
-              onPress={() => onPress(poll.id)}
+              onPress={() => onReply ? onReply(poll.id) : onPress?.(poll.id)}
             >
               <Ionicons name="chatbubble-outline" size={20} color={theme.colors.textSecondary} />
               <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>{replyCount}</Text>
             </TouchableOpacity>
           )}
-          <View style={styles.actionButton}>
-            <Ionicons name="eye-outline" size={20} color={theme.colors.textSecondary} />
-            <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>{(poll as any).viewCount ?? 0}</Text>
-          </View>
+          {/* Replaced view count with analytics button if there are votes */}
+          {totalVotes > 0 && (
+            <TouchableOpacity
+              style={styles.actionButton}
+              onPress={() => setStatsVisible(true)}
+            >
+              <Ionicons name="analytics-outline" size={20} color={theme.colors.primary} />
+              <Text style={[styles.actionText, { color: theme.colors.primary, fontSize: 12, fontWeight: '600' }]}>
+                Stats
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
         {totalVotes > 0 && (
           <Text style={[styles.voteCount, { color: theme.colors.textSecondary }]}>
@@ -227,6 +247,13 @@ export default function PollCard({ poll, onVote, onPress, onUserPress, onUpvote,
           </Text>
         )}
       </View>
+
+      <PollStatsModal
+        visible={statsVisible}
+        onClose={() => setStatsVisible(false)}
+        options={poll.options}
+        totalVotes={totalVotes}
+      />
     </View>
   );
 }
@@ -239,6 +266,9 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     marginBottom: 8,
+  },
+  avatarContainer: {
+    marginRight: 12,
   },
   userInfo: {
     flex: 1,

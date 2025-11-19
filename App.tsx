@@ -5,7 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { View, Text, TouchableOpacity, ActivityIndicator, Animated, PanResponder, StyleSheet, Dimensions, Pressable } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, Animated, PanResponder, StyleSheet, Dimensions, Pressable, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import eventBus from './src/utils/eventBus';
 
@@ -366,22 +366,13 @@ function AppNavigator() {
           tabBarShowLabel: false,
           tabBarStyle: {
             backgroundColor: theme.colors.surface,
-            position: 'absolute',
-            bottom: 30,
-            left: 16,
-            right: 16,
-            height: 60,
-            borderRadius: 24,
-            paddingBottom: 8,
-            paddingTop: 8,
-            paddingHorizontal: 8,
-            borderWidth: 1,
-            borderColor: theme.colors.border,
-            shadowColor: isDark ? '#000' : '#000',
-            shadowOffset: { width: 0, height: 8 },
-            shadowOpacity: isDark ? 0.6 : 0.15,
-            shadowRadius: 16,
-            elevation: 12,
+            borderTopColor: theme.colors.border,
+            borderTopWidth: 1,
+            height: Platform.OS === 'ios' ? 85 : 65,
+            paddingBottom: Platform.OS === 'ios' ? 30 : 10,
+            paddingTop: 10,
+            elevation: 0,
+            shadowOpacity: 0,
           },
           headerTransparent: true,
           headerBackground: () => null,
@@ -401,14 +392,25 @@ function AppNavigator() {
             // Show profile icon on main screens, back button on nested screens
             if (route.name === 'Feed') {
               return (
-                <FeedHeaderLeft
-                  route={route}
-                  showProfileSheet={showProfileSheet}
-                  setShowProfileSheet={setShowProfileSheet}
-                  theme={theme}
-                  user={user}
-                  navigation={navigation}
-                />
+                <TouchableOpacity
+                  onPress={() => setShowProfileSheet(true)}
+                  style={{ marginLeft: 16 }}
+                >
+                  <View style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 16,
+                    backgroundColor: theme.colors.surface,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderWidth: 1,
+                    borderColor: theme.colors.border
+                  }}>
+                    <Text style={{ fontSize: 16 }}>
+                      {user?.avatar ? '' : (user?.displayName?.[0] || user?.username?.[0] || '?').toUpperCase()}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
               );
             } else if (route.name === 'Settings' || route.name === 'Leaderboard') {
               // No header-left on Settings/Leaderboard
@@ -459,61 +461,7 @@ function AppNavigator() {
           name="DMs"
           component={DMsStack}
           options={({ route, navigation }) => ({
-            headerShown: true,
-            headerTransparent: true,
-            headerBackground: () => null,
-            headerTitle: () => {
-              const routeName = getFocusedRouteNameFromRoute(route) ?? 'ConversationsMain';
-              if (routeName === 'Chat') {
-                const otherUser = route.params?.otherUser; // Access otherUser from route params
-                if (otherUser) {
-                  return (
-                    <View style={{ flexDirection: 'column', alignItems: 'center' }}>
-                      <Text style={{ fontSize: 17, fontWeight: '600', color: theme.colors.text }}>
-                        {otherUser.displayName}
-                      </Text>
-                      <Text style={{ fontSize: 13, color: theme.colors.textSecondary }}>
-                        @{otherUser.username}
-                      </Text>
-                    </View>
-                  );
-                }
-                return null;
-              }
-              return null;
-            },
-            headerLeft: () => {
-              const routeName = getFocusedRouteNameFromRoute(route) ?? 'ConversationsMain';
-              if (routeName === 'Chat') {
-                // Simple back button for chat
-                return null; // Removed back button, rely on swipe-to-go-back
-              }
-              // No back button on the main conversations list
-              return (
-                <DMsHeaderLeft
-                  route={route}
-                  showProfileSheet={showProfileSheet}
-                  setShowProfileSheet={setShowProfileSheet}
-                  theme={theme}
-                  user={user}
-                  navigation={navigation}
-                />
-              );
-            },
-            headerRight: () => {
-              const routeName = getFocusedRouteNameFromRoute(route) ?? 'ConversationsMain';
-              if (routeName === 'ConversationsMain') {
-                return (
-                  <TouchableOpacity
-                    onPress={() => navigation.navigate('DMs', { screen: 'NewMessage' })}
-                    style={{ marginRight: 16 }}
-                  >
-                    <Ionicons name="create-outline" size={24} color={theme.colors.text} />
-                  </TouchableOpacity>
-                );
-              }
-              return null;
-            }
+            headerShown: false, // We now implement the header inside ConversationsScreen
           })}
         />
           </Tab.Navigator>

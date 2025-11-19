@@ -20,11 +20,12 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useProfileSheet } from '../contexts/ProfileSheetContext';
 import { apiClient } from '../utils/api';
-import { TOP_INSET } from '../constants/layout'; // Keep TOP_INSET for FlatList padding
+import { TOP_INSET } from '../constants/layout';
 import eventBus from '../utils/eventBus';
 
 type FeedItem = (Post & { type: 'post' }) | (Poll & { type: 'poll' });
-type SortBy = 'new' | 'old' | 'popular';
+type SortBy = 'new' | 'old' | 'top_all' | 'top_week' | 'top_month' | 'netWorth';
+type FilterBy = 'all' | 'verified' | 'polls' | 'wealth';
 
 export default function MainFeedScreen() {
   const { theme } = useTheme();
@@ -34,7 +35,12 @@ export default function MainFeedScreen() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [polls, setPolls] = useState<Poll[]>([]);
   const [feedItems, setFeedItems] = useState<FeedItem[]>([]);
+
+  // Feed State
   const [sortBy, setSortBy] = useState<SortBy>('new');
+  const [filterBy, setFilterBy] = useState<FilterBy>('all');
+  const [showSortMenu, setShowSortMenu] = useState(false);
+
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const { showProfileSheet, setShowProfileSheet } = useProfileSheet();
@@ -43,7 +49,7 @@ export default function MainFeedScreen() {
     loadFeed();
   }, []);
 
-  // Listen for newly created posts to prepend instantly
+  // Listen for newly created posts
   useEffect(() => {
     const unsubscribe = eventBus.on<Post>('post:created', (created) => {
       setPosts((prev) => [created, ...prev]);
@@ -51,7 +57,7 @@ export default function MainFeedScreen() {
     return unsubscribe;
   }, []);
 
-  // Listen for new polls and prepend
+  // Listen for new polls
   useEffect(() => {
     const unsubscribe = eventBus.on<Poll>('poll:created', (created) => {
       setPolls((prev) => [created, ...prev]);
@@ -59,14 +65,12 @@ export default function MainFeedScreen() {
     return unsubscribe;
   }, []);
 
-  // Refresh posts when screen comes into focus
   useFocusEffect(
     React.useCallback(() => {
       loadFeed();
     }, [])
   );
 
-  // Listen for scroll-to-top events
   useEffect(() => {
     const unsubscribe = eventBus.on('feed:scroll-to-top', () => {
       flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
@@ -74,25 +78,19 @@ export default function MainFeedScreen() {
     return unsubscribe;
   }, []);
 
-  // Update feed items when filter/sort changes
   useEffect(() => {
     combineFeed();
-  }, [posts, polls, sortBy, user]);
+  }, [posts, polls, sortBy, filterBy, user]);
 
   const loadFeed = async () => {
     try {
       setLoading(true);
-      // Load posts and polls in parallel
       const [fetchedPosts, fetchedPolls] = await Promise.all([
         apiClient.getPosts(),
         apiClient.getPolls(),
       ]);
 
-      // Transform API response to Post format
       const transformedPosts: Post[] = fetchedPosts.map((p: any) => {
-        if (p.imageUrl) {
-          console.log('Post with image:', p.id, 'imageUrl:', p.imageUrl);
-        }
         return {
           id: p.id,
           userId: p.userId,
@@ -119,7 +117,6 @@ export default function MainFeedScreen() {
         };
       });
 
-      // Transform API response to Poll format
       const transformedPolls: Poll[] = fetchedPolls.map((p: any) => ({
         id: p.id,
         userId: p.userId,
@@ -154,19 +151,44 @@ export default function MainFeedScreen() {
     let combined: FeedItem[];
     combined = [...postsWithType, ...pollsWithType];
 
+    // Filtering
     const filtered = combined.filter((item) => {
-      if (item.type !== 'post') {
-        return true;
+      // Remove buried posts (unless owner)
+      if (item.type === 'post') {
+        const downvotes = item.downvotes ?? 0;
+        const isOwner = user ? item.userId === user.id : false;
+        if (downvotes >= 3 && !isOwner) return false;
       }
-      const downvotes = item.downvotes ?? 0;
-      const isOwner = user ? item.userId === user.id : false;
-      if (downvotes >= 3 && !isOwner) {
-        return false;
+
+      // Apply User Filters
+      if (filterBy === 'verified') {
+        if (!item.user?.cryptoVerified) return false;
+      } else if (filterBy === 'polls') {
+        if (item.type !== 'poll') return false;
+      } else if (filterBy === 'wealth') {
+        const netWorth = item.user?.netWorth ?? 0;
+        if (netWorth <= 0) return false;
       }
+
       return true;
     });
 
-    // Sort
+    // Sorting Helpers
+    const getScore = (item: FeedItem) => {
+      if (item.type === 'poll') {
+        const totalVotes = item.options.reduce((sum, opt) => sum + opt.votes, 0);
+        return (item.upvotes ?? 0) - (item.downvotes ?? 0) + totalVotes;
+      }
+      return (item.likes ?? 0) + (item.upvotes ?? 0) - (item.downvotes ?? 0) + (item.replyCount ?? 0);
+    };
+
+    // Date ranges for Top Sorting
+    const now = new Date().getTime();
+    const oneDay = 24 * 60 * 60 * 1000;
+    const oneWeek = 7 * oneDay;
+    const oneMonth = 30 * oneDay;
+
+    // Sorting
     switch (sortBy) {
       case 'new':
         filtered.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -174,18 +196,41 @@ export default function MainFeedScreen() {
       case 'old':
         filtered.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
         break;
-      case 'popular':
-        const score = (item: FeedItem) => {
-          if (item.type === 'poll') {
-            const totalVotes = item.options.reduce((sum, opt) => sum + opt.votes, 0);
-            return (item.upvotes ?? 0) - (item.downvotes ?? 0) + totalVotes;
-          }
-          return (item.likes ?? 0) + (item.upvotes ?? 0) - (item.downvotes ?? 0) + (item.replyCount ?? 0);
-        };
-        filtered.sort((a, b) => score(b) - score(a));
+      case 'netWorth':
+        filtered.sort((a, b) => {
+          const aWorth = itemUserNetWorth(a);
+          const bWorth = itemUserNetWorth(b);
+          return bWorth - aWorth;
+        });
+        break;
+      case 'top_all':
+        filtered.sort((a, b) => getScore(b) - getScore(a));
+        break;
+      case 'top_week':
+        filtered.sort((a, b) => {
+          // Prioritize items from this week
+          const aInWeek = (now - a.createdAt.getTime()) < oneWeek;
+          const bInWeek = (now - b.createdAt.getTime()) < oneWeek;
+          if (aInWeek && !bInWeek) return -1;
+          if (!aInWeek && bInWeek) return 1;
+          return getScore(b) - getScore(a);
+        });
+        break;
+      case 'top_month':
+        filtered.sort((a, b) => {
+          const aInMonth = (now - a.createdAt.getTime()) < oneMonth;
+          const bInMonth = (now - b.createdAt.getTime()) < oneMonth;
+          if (aInMonth && !bInMonth) return -1;
+          if (!aInMonth && bInMonth) return 1;
+          return getScore(b) - getScore(a);
+        });
         break;
     }
     setFeedItems(filtered);
+  };
+
+  const itemUserNetWorth = (item: FeedItem) => {
+      return item.user?.netWorth ?? 0;
   };
 
   const onRefresh = React.useCallback(() => {
@@ -193,79 +238,61 @@ export default function MainFeedScreen() {
     loadFeed();
   }, []);
 
+  // Interactions
   const handleLike = async (postId: string) => {
     if (!user) return;
-
     try {
       await apiClient.likePost(postId, user.id);
-      // Optimistically update UI
-      setPosts((prevPosts) =>
-        prevPosts.map((post) => {
-          if (post.id === postId) {
-            const isLiked = post.likedBy.includes(user.id);
-            return {
-              ...post,
-              likes: isLiked ? post.likes - 1 : post.likes + 1,
-              likedBy: isLiked
-                ? post.likedBy.filter((id) => id !== user.id)
-                : [...post.likedBy, user.id],
-            };
-          }
-          return post;
-        })
-      );
+      setPosts((prev) => prev.map((post) => {
+        if (post.id === postId) {
+          const isLiked = post.likedBy.includes(user.id);
+          return {
+            ...post,
+            likes: isLiked ? post.likes - 1 : post.likes + 1,
+            likedBy: isLiked ? post.likedBy.filter(id => id !== user.id) : [...post.likedBy, user.id],
+          };
+        }
+        return post;
+      }));
     } catch (error) {
-      console.error('Error liking post:', error);
       Alert.alert('Error', 'Failed to like post');
     }
   };
 
-  // Sync vote stats locally after a vote action.
   const updatePostVotes = (postId: string, stats: any) => {
-    setPosts((prevPosts) =>
-      prevPosts.map((post) => {
-        if (post.id !== postId) {
-          return post;
-        }
-        return {
-          ...post,
-          upvotes: stats?.upvotes ?? 0,
-          downvotes: stats?.downvotes ?? 0,
-          upvotedBy: stats?.upvotedBy ?? [],
-          downvotedBy: stats?.downvotedBy ?? [],
-          averageUpvoteNetWorth: stats?.averageUpvoteNetWorth || 0,
-          averageDownvoteNetWorth: stats?.averageDownvoteNetWorth || 0,
-        };
-      })
-    );
+    setPosts((prev) => prev.map((post) => {
+      if (post.id !== postId) return post;
+      return {
+        ...post,
+        upvotes: stats?.upvotes ?? 0,
+        downvotes: stats?.downvotes ?? 0,
+        upvotedBy: stats?.upvotedBy ?? [],
+        downvotedBy: stats?.downvotedBy ?? [],
+        averageUpvoteNetWorth: stats?.averageUpvoteNetWorth || 0,
+        averageDownvoteNetWorth: stats?.averageDownvoteNetWorth || 0,
+      };
+    }));
   };
 
-  // Toggle an upvote on a post in the feed.
   const handleUpvote = async (postId: string) => {
     if (!user) return;
-
     try {
       const response = await apiClient.upvotePost(postId, user.id);
       updatePostVotes(postId, response?.stats);
     } catch (error) {
-      console.error('Error upvoting post:', error);
-      Alert.alert('Error', 'Failed to upvote post');
+      Alert.alert('Error', 'Failed to upvote');
     }
   };
 
-  // Toggle a downvote on a post in the feed.
   const handleDownvote = async (postId: string) => {
     if (!user) return;
-
     try {
       const response = await apiClient.downvotePost(postId, user.id);
       updatePostVotes(postId, response?.stats);
     } catch (error) {
-      console.error('Error downvoting post:', error);
-      Alert.alert('Error', 'Failed to downvote post');
+      Alert.alert('Error', 'Failed to downvote');
     }
   };
-
 
   const handlePostPress = (postId: string) => {
     navigation.navigate('PostDetail' as never, { postId } as never);
@@ -277,68 +304,53 @@ export default function MainFeedScreen() {
 
   const handleRepost = async (postId: string) => {
     if (!user) return;
-
     try {
       const result = await apiClient.repostPost(postId, user.id);
-      // Update UI optimistically - toggle repost state
-      setPosts((prevPosts) =>
-        prevPosts.map((post) => {
-          if (post.id === postId) {
-            const isReposted = result.reposted;
-            return {
-              ...post,
-              repostCount: isReposted
-                ? (post.repostCount || 0) + 1
-                : Math.max(0, (post.repostCount || 0) - 1),
-              repostedBy: isReposted ? {
-                id: user.id,
-                username: user.username,
-                displayName: user.displayName,
-              } : undefined,
-              repostedByUsers: isReposted
-                ? [...(post.repostedByUsers || []), { id: user.id, username: user.username, displayName: user.displayName }]
-                : (post.repostedByUsers || []).filter((r: any) => r.id !== user.id),
-            };
-          }
-          return post;
-        })
-      );
+      setPosts((prev) => prev.map((post) => {
+        if (post.id === postId) {
+          const isReposted = result.reposted;
+          return {
+            ...post,
+            repostCount: isReposted ? (post.repostCount || 0) + 1 : Math.max(0, (post.repostCount || 0) - 1),
+            repostedByUsers: isReposted
+              ? [...(post.repostedByUsers || []), { id: user.id, username: user.username, displayName: user.displayName }]
+              : (post.repostedByUsers || []).filter((r: any) => r.id !== user.id),
+          };
+        }
+        return post;
+      }));
     } catch (error) {
-      console.error('Error reposting:', error);
       Alert.alert('Error', 'Failed to repost');
     }
   };
 
-  // Delete disabled
+  const handleQuickReply = (postId: string) => {
+    navigation.navigate('PostDetail' as never, { postId, autoFocusReply: true } as never);
+  };
 
   const handleVote = async (pollId: string, optionId: string) => {
     if (!user) return;
-
     try {
       await apiClient.votePoll(pollId, optionId, user.id);
-      // Reload feed to get updated vote counts
       loadFeed();
     } catch (error) {
-      console.error('Error voting on poll:', error);
-      Alert.alert('Error', 'Failed to vote on poll');
+      Alert.alert('Error', 'Failed to vote');
     }
   };
 
   const updatePollVotes = (pollId: string, stats: any) => {
-    setPolls((prevPolls) =>
-      prevPolls.map((poll) => {
-        if (poll.id !== pollId) return poll;
-        return {
-          ...poll,
-          upvotes: stats?.upvotes ?? 0,
-          downvotes: stats?.downvotes ?? 0,
-          upvotedBy: stats?.upvotedBy ?? [],
-          downvotedBy: stats?.downvotedBy ?? [],
-          averageUpvoteNetWorth: stats?.averageUpvoteNetWorth || 0,
-          averageDownvoteNetWorth: stats?.averageDownvoteNetWorth || 0,
-        } as any;
-      })
-    );
+    setPolls((prev) => prev.map((poll) => {
+      if (poll.id !== pollId) return poll;
+      return {
+        ...poll,
+        upvotes: stats?.upvotes ?? 0,
+        downvotes: stats?.downvotes ?? 0,
+        upvotedBy: stats?.upvotedBy ?? [],
+        downvotedBy: stats?.downvotedBy ?? [],
+        averageUpvoteNetWorth: stats?.averageUpvoteNetWorth || 0,
+        averageDownvoteNetWorth: stats?.averageDownvoteNetWorth || 0,
+      } as any;
+    }));
   };
 
   const handlePollUpvote = async (pollId: string) => {
@@ -347,19 +359,7 @@ export default function MainFeedScreen() {
       const response = await apiClient.upvotePoll(pollId, user.id);
       updatePollVotes(pollId, response?.stats);
     } catch (error) {
-      console.error('Error upvoting poll:', error);
-      Alert.alert('Error', 'Failed to upvote poll');
-    }
-  };
-
-  const handlePollDownvote = async (pollId: string) => {
-    if (!user) return;
-    try {
-      const response = await apiClient.downvotePoll(pollId, user.id);
-      updatePollVotes(pollId, response?.stats);
-    } catch (error) {
-      console.error('Error downvoting poll:', error);
-      Alert.alert('Error', 'Failed to downvote poll');
+      Alert.alert('Error', 'Failed to upvote');
     }
   };
 
@@ -374,12 +374,11 @@ export default function MainFeedScreen() {
           onUserPress={handleUserPress}
           onRepost={handleRepost}
           onUpvote={handleUpvote}
-          onDownvote={handleDownvote}
+          onReply={() => handleQuickReply(item.id)}
           isReposted={isReposted}
         />
       );
     } else {
-      // It's a poll
       return (
         <PollCard
           poll={item}
@@ -387,19 +386,21 @@ export default function MainFeedScreen() {
           onPress={handlePostPress}
           onUserPress={handleUserPress}
           onUpvote={handlePollUpvote}
-          onDownvote={handlePollDownvote}
+          onReply={() => handleQuickReply(item.id)}
         />
       );
     }
   };
 
-  const handleNavigate = (screen: string) => {
-    navigation.navigate(screen as never);
-  };
-
-  const toggleSort = (sort: SortBy) => {
-    setSortBy(sort);
-  };
+  // Dropdown Item Component
+  const SortOption = ({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) => (
+    <TouchableOpacity style={styles.modalOption} onPress={onPress}>
+      <Text style={[styles.modalText, active && { color: '#00ba7c', fontWeight: 'bold' }, { color: theme.colors.text }]}>
+        {label}
+      </Text>
+      {active && <Ionicons name="checkmark" size={20} color="#00ba7c" />}
+    </TouchableOpacity>
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
@@ -408,25 +409,64 @@ export default function MainFeedScreen() {
         data={feedItems}
         renderItem={renderFeedItem}
         keyExtractor={(item) => item.id}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-        }
-        ListHeaderComponent={
-          <View style={styles.feedHeader}>
-            <Text style={[styles.dollarSigns, { color: '#00ba7c' }]}>$STACKD</Text>
-            <TouchableOpacity
-              style={[styles.sortButton, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}
-              onPress={() => toggleSort(sortBy === 'new' ? 'popular' : 'new')}
-              activeOpacity={0.85}
-            >
-              <Ionicons name={sortBy === 'new' ? 'time-outline' : 'trending-up-outline'} size={14} color={theme.colors.text} />
-            </TouchableOpacity>
-          </View>
-        }
-        contentContainerStyle={{ paddingBottom: 110, paddingTop: TOP_INSET }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        contentContainerStyle={{ paddingBottom: 110, paddingTop: TOP_INSET + 60 }}
         contentInsetAdjustmentBehavior="never"
       />
 
+      {/* Persistent Header */}
+      <View style={[styles.feedHeader, { backgroundColor: theme.colors.background, borderBottomColor: theme.colors.border }]}>
+        <View style={styles.headerContent}>
+          {/* Left Spacer/Action */}
+          <View style={{ width: 40 }} />
+
+          {/* Brand Name - $STACKD logo in green */}
+          <TouchableOpacity onPress={() => flatListRef.current?.scrollToOffset({ offset: 0, animated: true })}>
+            <Text style={styles.brandName}>$STACKD</Text>
+          </TouchableOpacity>
+
+          {/* Right Action: Sort Menu */}
+          <View style={{ width: 40, alignItems: 'flex-end' }}>
+            <TouchableOpacity
+              style={styles.sortButton}
+              onPress={() => setShowSortMenu(true)}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="options-outline" size={24} color={theme.colors.text} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+      </View>
+
+      {/* Sort/Filter Menu Modal */}
+      <Modal
+        visible={showSortMenu}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowSortMenu(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setShowSortMenu(false)}>
+          <View style={[styles.modalContent, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            <Text style={[styles.modalTitle, { color: theme.colors.text }]}>View</Text>
+            <SortOption label="Everything" active={filterBy === 'all'} onPress={() => { setFilterBy('all'); setShowSortMenu(false); }} />
+            <SortOption label="Polls Only" active={filterBy === 'polls'} onPress={() => { setFilterBy('polls'); setShowSortMenu(false); }} />
+            <SortOption label="Verified Only" active={filterBy === 'verified'} onPress={() => { setFilterBy('verified'); setShowSortMenu(false); }} />
+            <SortOption label="High Net Worth" active={filterBy === 'wealth'} onPress={() => { setFilterBy('wealth'); setShowSortMenu(false); }} />
+
+            <View style={[styles.modalSeparator, { backgroundColor: theme.colors.border }]} />
+
+            <Text style={[styles.modalTitle, { color: theme.colors.text }]}>Sort By</Text>
+            <SortOption label="Latest" active={sortBy === 'new'} onPress={() => { setSortBy('new'); setShowSortMenu(false); }} />
+            <SortOption label="Top (All Time)" active={sortBy === 'top_all'} onPress={() => { setSortBy('top_all'); setShowSortMenu(false); }} />
+            <SortOption label="Top (This Week)" active={sortBy === 'top_week'} onPress={() => { setSortBy('top_week'); setShowSortMenu(false); }} />
+            <SortOption label="Top (This Month)" active={sortBy === 'top_month'} onPress={() => { setSortBy('top_month'); setShowSortMenu(false); }} />
+            <SortOption label="Wealthiest User" active={sortBy === 'netWorth'} onPress={() => { setSortBy('netWorth'); setShowSortMenu(false); }} />
+          </View>
+        </Pressable>
+      </Modal>
+
+      {/* Profile Sidesheet Modal */}
       <Modal
         visible={showProfileSheet}
         transparent
@@ -448,67 +488,71 @@ const styles = StyleSheet.create({
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center', // Changed to center
-    alignItems: 'center',   // Changed to center
-    // Removed paddingTop and paddingRight
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   modalContent: {
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
-    width: 220,
-    padding: 16, // Adjusted padding
+    width: 280,
+    padding: 20,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4.65,
+    elevation: 8,
   },
   modalOption: {
     paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 8, // Added border radius to options
-    marginBottom: 8, // Spacing between options
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   modalText: {
     fontSize: 16,
   },
   modalTitle: {
-    fontSize: 16,
+    fontSize: 12,
     fontWeight: 'bold',
-    marginBottom: 10,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+    marginTop: 8,
+    opacity: 0.6,
   },
   modalSeparator: {
     height: 1,
     width: '100%',
-    marginVertical: 10,
+    marginVertical: 8,
   },
-});
-
-const newStyles = StyleSheet.create({
   feedHeader: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: TOP_INSET + 50,
+    paddingTop: TOP_INSET,
     paddingHorizontal: 16,
-    paddingVertical: 16,
-    paddingTop: TOP_INSET - 40,
-    position: 'relative',
+    justifyContent: 'center',
+    zIndex: 999,
+    borderBottomWidth: 1,
+    elevation: 4,
   },
-  dollarSigns: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    textAlign: 'center',
+  headerContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    height: 50,
+    paddingBottom: 4,
+  },
+  brandName: {
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+    color: '#00ba7c',
   },
   sortButton: {
-    position: 'absolute',
-    top: TOP_INSET - 44,
-    right: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2,
+    padding: 4,
   },
+  activeFilterContainer: {},
+  activeFilterText: {},
 });
-
-Object.assign(styles, newStyles);
-

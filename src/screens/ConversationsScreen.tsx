@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  Image,
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,6 +17,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
 import TopOverlay from '../components/TopOverlay';
 import { TOP_INSET } from '../constants/layout';
+import Avatar from '../components/Avatar';
 
 export default function ConversationsScreen() {
   const { theme } = useTheme();
@@ -33,7 +35,6 @@ export default function ConversationsScreen() {
 
   useFocusEffect(
     React.useCallback(() => {
-      // Refresh conversations when tab is focused
       loadConversations();
     }, [user])
   );
@@ -59,7 +60,6 @@ export default function ConversationsScreen() {
       setConversations(transformedConversations);
     } catch (error) {
       console.error('Error loading conversations:', error);
-      Alert.alert('Error', 'Failed to load conversations');
     } finally {
       setLoading(false);
     }
@@ -67,7 +67,7 @@ export default function ConversationsScreen() {
 
   const handleConversationPress = (conversation: Conversation) => {
     if (!user) return;
-    navigation.navigate('Chat' as never, { otherUserId: conversation.userId } as never);
+    navigation.navigate('Chat' as never, { otherUserId: conversation.userId, otherUser: conversation.user } as never);
   };
 
   const formatLastMessage = (conversation: Conversation): string => {
@@ -77,27 +77,13 @@ export default function ConversationsScreen() {
     const hasImage = Boolean(conversation.lastMessageImageUrl);
     const hasText = Boolean(conversation.lastMessage && conversation.lastMessage.trim());
 
-    if (hasImage && !hasText) {
-      // Image only
-      return isFromCurrentUser ? 'You sent an image' : `${conversation.user.displayName} sent an image`;
-    } else if (hasImage && hasText) {
-      // Image with text
-      const preview = conversation.lastMessage.length > 50
-        ? conversation.lastMessage.substring(0, 50) + '...'
-        : conversation.lastMessage;
-      return isFromCurrentUser
-        ? `You: ${preview}`
-        : `${conversation.user.displayName}: ${preview}`;
-    } else if (hasText) {
-      // Text only
-      const preview = conversation.lastMessage.length > 50
-        ? conversation.lastMessage.substring(0, 50) + '...'
-        : conversation.lastMessage;
-      return isFromCurrentUser
-        ? `You: ${preview}`
-        : `${conversation.user.displayName}: ${preview}`;
-    }
+    const prefix = isFromCurrentUser ? 'You: ' : '';
 
+    if (hasImage && !hasText) {
+      return `${prefix}Sent an image`;
+    } else if (hasText) {
+       return `${prefix}${conversation.lastMessage}`;
+    }
     return '';
   };
 
@@ -125,6 +111,25 @@ export default function ConversationsScreen() {
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <TopOverlay height={TOP_INSET} />
+
+      {/* Standardized Header */}
+      <View style={[styles.header, { height: TOP_INSET + 50, paddingTop: TOP_INSET, borderBottomColor: theme.colors.border }]}>
+        <View style={styles.headerContent}>
+          {/* Left Spacer */}
+          <View style={{ width: 40 }} />
+
+          <Text style={[styles.headerTitle, { color: '#00ba7c' }]}>$STACKD</Text>
+
+          {/* Right Action: New Message */}
+          <TouchableOpacity
+            onPress={() => navigation.navigate('NewMessage' as never)}
+            style={styles.headerButton}
+          >
+            <Ionicons name="create-outline" size={24} color={theme.colors.text} />
+          </TouchableOpacity>
+        </View>
+      </View>
+
       <FlatList
         data={conversations}
         keyExtractor={(item) => item.userId}
@@ -132,11 +137,15 @@ export default function ConversationsScreen() {
           <TouchableOpacity
             style={[styles.conversationItem, { borderBottomColor: theme.colors.border }]}
             onPress={() => handleConversationPress(item)}
+            activeOpacity={0.7}
           >
+            <View style={styles.avatarContainer}>
+              <Avatar user={item.user} size={25} />
+            </View>
             <View style={styles.conversationContent}>
               <View style={styles.conversationHeader}>
-                <Text style={[styles.userName, { color: theme.colors.text }]}>
-                  {item.user.displayName}
+                <Text style={[styles.userName, { color: theme.colors.text }]} numberOfLines={1}>
+                  {item.user.displayName || item.user.username}
                 </Text>
                 <Text style={[styles.time, { color: theme.colors.textSecondary }]}>
                   {formatTime(item.lastMessageTime)}
@@ -144,7 +153,10 @@ export default function ConversationsScreen() {
               </View>
               <View style={styles.conversationFooter}>
                 <Text
-                  style={[styles.lastMessage, { color: theme.colors.textSecondary }]}
+                  style={[
+                    styles.lastMessage,
+                    { color: item.unreadCount > 0 ? theme.colors.text : theme.colors.textSecondary, fontWeight: item.unreadCount > 0 ? '600' : '400' }
+                  ]}
                   numberOfLines={1}
                 >
                   {formatLastMessage(item)}
@@ -166,7 +178,7 @@ export default function ConversationsScreen() {
             </Text>
           </View>
         }
-        contentContainerStyle={{ paddingBottom: 120, paddingHorizontal: 16, paddingTop: TOP_INSET + 30 }}
+        contentContainerStyle={{ paddingBottom: 120, paddingTop: TOP_INSET + 60 }}
       />
     </View>
   );
@@ -176,12 +188,45 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  // top fade handled by TopOverlay
+  header: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 100,
+    borderBottomWidth: 1,
+    justifyContent: 'center',
+  },
+  headerContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    height: 50,
+    paddingHorizontal: 16,
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    textAlign: 'center',
+  },
+  headerButton: {
+    width: 40,
+    alignItems: 'flex-end',
+  },
   conversationItem: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
     borderBottomWidth: 1,
+  },
+  avatarContainer: {
+    marginRight: 12,
+  },
+  avatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
   },
   conversationContent: {
     flex: 1,
@@ -190,14 +235,17 @@ const styles = StyleSheet.create({
   conversationHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 4,
   },
   userName: {
     fontSize: 16,
     fontWeight: '600',
+    flex: 1,
+    marginRight: 8,
   },
   time: {
-    fontSize: 14,
+    fontSize: 12,
   },
   conversationFooter: {
     flexDirection: 'row',
@@ -207,6 +255,7 @@ const styles = StyleSheet.create({
   lastMessage: {
     flex: 1,
     fontSize: 14,
+    marginRight: 8,
   },
   unreadBadge: {
     minWidth: 20,
@@ -215,17 +264,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 6,
-    marginLeft: 8,
   },
   unreadText: {
     color: '#fff',
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 10,
+    fontWeight: 'bold',
   },
   emptyContainer: {
     justifyContent: 'center',
     alignItems: 'center',
-    paddingTop: 40,
+    paddingTop: 60,
   },
   emptyText: {
     marginTop: 16,

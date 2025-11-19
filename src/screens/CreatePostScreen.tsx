@@ -16,6 +16,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../utils/api';
 import eventBus from '../utils/eventBus';
+import Avatar from '../components/Avatar';
 
 interface CreatePostScreenProps {
   isSheet?: boolean;
@@ -147,6 +148,8 @@ export default function CreatePostScreen({ isSheet }: CreatePostScreenProps) {
 
       // Emit to feed and close the composer sheet
       eventBus.emit('post:created', createdPost);
+      // Ensure feed scrolls to the new post at the top
+      eventBus.emit('feed:scroll-to-top', null);
       eventBus.emit('create:close-sheet', null);
 
       // Clean up composer inputs
@@ -277,13 +280,6 @@ export default function CreatePostScreen({ isSheet }: CreatePostScreenProps) {
         {mode === 'post' ? (
           <View style={styles.composer}>
             <View style={styles.composerHeader}>
-              {user.avatar ? (
-                <Image source={{ uri: user.avatar }} style={styles.avatar} />
-              ) : (
-                <View style={[styles.avatar, { backgroundColor: '#888' }]}>
-                  <Ionicons name="person" size={20} color="#fff" />
-                </View>
-              )}
               <View style={styles.composerContent}>
                 <TextInput
                   style={[styles.input, {
@@ -300,15 +296,26 @@ export default function CreatePostScreen({ isSheet }: CreatePostScreenProps) {
                   onBlur={() => setIsFocused(false)}
                   autoFocus
                 />
-                <View style={styles.composerActions}>
-                  <View style={styles.charCount}>
-                    <Text style={[styles.charCountText, {
-                      color: newPostText.length > 280 ? theme.colors.error : theme.colors.textSecondary
-                    }]}>
-                      {newPostText.length}/280
-                    </Text>
+                {selectedImage && (
+                  <View style={styles.imagePreviewContainer}>
+                    <Image source={{ uri: selectedImage }} style={styles.imagePreview} />
+                    <TouchableOpacity style={styles.removeImageButton} onPress={() => setSelectedImage(null)}>
+                      <Ionicons name="close-circle" size={24} color="#000" />
+                    </TouchableOpacity>
                   </View>
+                )}
+                <View style={styles.composerActions}>
+                   <TouchableOpacity onPress={handlePickImage} style={styles.iconButton}>
+                      <Ionicons name="image-outline" size={24} color={theme.colors.primary} />
+                   </TouchableOpacity>
                   <View style={styles.actionButtons}>
+                    <View style={styles.charCount}>
+                      <Text style={[styles.charCountText, {
+                        color: newPostText.length > 280 ? theme.colors.error : theme.colors.textSecondary
+                      }]}>
+                        {newPostText.length}/280
+                      </Text>
+                    </View>
                     <TouchableOpacity
                       onPress={() => {
                         if (isSheet) {
@@ -445,14 +452,7 @@ const styles = StyleSheet.create({
   composerHeader: {
     flexDirection: 'row',
   },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
+  avatarContainer: {},
   composerContent: {
     flex: 1,
   },
@@ -467,13 +467,16 @@ const styles = StyleSheet.create({
   },
   composerActions: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 12,
     marginTop: 12,
+  },
+  iconButton: {
+    padding: 8,
   },
   charCount: {
     paddingVertical: 4,
+    marginRight: 8,
   },
   charCountText: {
     fontSize: 14,

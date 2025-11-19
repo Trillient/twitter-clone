@@ -23,6 +23,8 @@ const GOOGLE_PLACES_API_KEY = 'YOUR_GOOGLE_PLACES_API_KEY';
 export default function SettingsScreen() {
   const { theme, isDark, toggleTheme } = useTheme();
   const { user, refreshUser, logout } = useAuth();
+  const [editingUsername, setEditingUsername] = useState(false);
+  const [username, setUsername] = useState('');
   const [changingBankRegion, setChangingBankRegion] = useState(false);
   const [changingLocation, setChangingLocation] = useState(false);
   const [showLocationSearch, setShowLocationSearch] = useState(false);
@@ -151,6 +153,28 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleSaveUsername = async () => {
+    if (!user) return;
+    const trimmed = username.trim();
+    if (!trimmed) {
+      Alert.alert('Error', 'Username cannot be empty');
+      return;
+    }
+
+    try {
+      setSaving(true);
+      // Enforce username and display name to always be the same
+      await apiClient.updateUser(user.id, { username: trimmed, displayName: trimmed });
+      await refreshUser();
+      setEditingUsername(false);
+      Alert.alert('Success', 'Username updated!');
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to update username');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleChangeGender = () => {
     Alert.alert(
       'Select Gender',
@@ -221,6 +245,49 @@ export default function SettingsScreen() {
       {user && (
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary }]}>PROFILE</Text>
+
+          {/* Name (username + display name stay in sync) */}
+          <View style={styles.settingItem}>
+            <View style={styles.settingContent}>
+              <Ionicons name="person-circle-outline" size={22} color={theme.colors.text} />
+              <View style={styles.settingTextContainer}>
+                <Text style={[styles.settingText, { color: theme.colors.text }]}>Name</Text>
+                {editingUsername ? (
+                  <View style={styles.editRow}>
+                    <TextInput
+                      style={[styles.editInput, {
+                        borderColor: theme.colors.inputBorder,
+                        backgroundColor: theme.colors.inputBackground,
+                        color: theme.colors.text
+                      }]}
+                      value={username}
+                      onChangeText={setUsername}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      placeholder="Enter name"
+                      placeholderTextColor={theme.colors.placeholder}
+                      autoFocus
+                    />
+                    <TouchableOpacity onPress={handleSaveUsername} disabled={saving}>
+                      {saving ? <ActivityIndicator size="small" /> : <Ionicons name="checkmark" size={24} color={theme.colors.primary} />}
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => setEditingUsername(false)}>
+                      <Ionicons name="close" size={24} color={theme.colors.textSecondary} />
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <Text style={[styles.settingSubtext, { color: theme.colors.textSecondary }]}>
+                    {user.displayName || user.username}
+                  </Text>
+                )}
+              </View>
+            </View>
+            {!editingUsername && (
+              <TouchableOpacity onPress={() => { setEditingUsername(true); setUsername(user.displayName || user.username); }}>
+                <Ionicons name="pencil" size={20} color={theme.colors.textSecondary} />
+              </TouchableOpacity>
+            )}
+          </View>
 
           {/* Age */}
           <View style={styles.settingItem}>

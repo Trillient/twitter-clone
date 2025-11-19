@@ -31,7 +31,7 @@ export default function PostDetailScreen() {
   const { user } = useAuth();
   const route = useRoute();
   const navigation = useNavigation();
-  const { postId } = route.params as { postId: string };
+  const { postId, autoFocusReply } = route.params as { postId: string, autoFocusReply?: boolean };
 
   const [post, setPost] = useState<Post | null>(null);
   const [replies, setReplies] = useState<Post[]>([]);
@@ -42,6 +42,12 @@ export default function PostDetailScreen() {
   const [replySheetVisible, setReplySheetVisible] = useState(false);
   const replyInputRef = useRef<TextInput>(null);
   const scrollRef = useRef<ScrollView>(null);
+
+  useEffect(() => {
+    if (autoFocusReply && post) {
+      setReplySheetVisible(true);
+    }
+  }, [autoFocusReply, post]);
 
   // Convert API reply payload into a nested Post object.
   const mapReplyTree = (replyData: any, parentIdValue: string): Post => ({
@@ -176,8 +182,8 @@ const closeReplySheet = () => {
     }
   };
 
-  // Render nested replies with indentation.
-  const renderReplyNodes = (items: Post[], depth = 0): JSX.Element[] => {
+  // Render nested replies with simple threading (indent + vertical line).
+  const renderReplyNodes = (items: Post[], depth: number = 0): JSX.Element[] => {
     const nodes: JSX.Element[] = [];
 
     items.forEach((reply) => {
@@ -187,7 +193,8 @@ const closeReplySheet = () => {
           key={reply.id}
           style={[
             styles.replyItemContainer,
-            { marginLeft: depth * 16 },
+            depth > 0 && { marginLeft: depth * 16 },
+            depth > 0 && { borderLeftWidth: 2, borderLeftColor: theme.colors.border, paddingLeft: 12 },
             replyTarget?.id === reply.id && styles.activeReplyItem,
           ]}
         >
@@ -196,7 +203,6 @@ const closeReplySheet = () => {
             onLike={handleLike}
             onUserPress={handleUserPress}
             onUpvote={handleUpvote}
-            onDownvote={handleDownvote}
             onPress={() => openReplySheet(reply)}
           />
         </View>
@@ -325,6 +331,24 @@ const closeReplySheet = () => {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <TopOverlay height={TOP_INSET} />
+
+      {/* Standardized Header */}
+      <View style={[styles.headerContainer, { height: TOP_INSET + 50, paddingTop: TOP_INSET, borderBottomColor: theme.colors.border, backgroundColor: theme.colors.background }]}>
+        <View style={styles.headerContent}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={styles.headerButtonLeft}
+          >
+            <Ionicons name="chevron-back" size={24} color={theme.colors.text} />
+          </TouchableOpacity>
+
+          <Text style={[styles.headerTitle, { color: '#00ba7c' }]}>$STACKD</Text>
+
+          {/* Right Spacer or Action */}
+          <View style={styles.headerButtonRight} />
+        </View>
+      </View>
+
       <View style={styles.contentWrapper}>
         <ScrollView
           ref={scrollRef}
@@ -338,13 +362,17 @@ const closeReplySheet = () => {
               <View style={styles.userInfo}>
                 <View style={styles.nameRowOuter}>
                   <View style={styles.nameRowInner}>
-                    <Text style={[styles.username, { color: theme.colors.text, fontWeight: '600' }]} numberOfLines={1}>@{post.user.username}</Text>
+                    <Text style={[styles.displayName, { color: theme.colors.text }]}>
+                      {post.user.displayName || post.user.username}
+                    </Text>
                     {post.cryptoVerified && (
                       <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
                         <Text style={styles.verifiedText}>₿</Text>
                       </View>
                     )}
-                    <Text style={[styles.time, { color: theme.colors.textSecondary }]}>· {formatTime(post.createdAt)}</Text>
+                    <Text style={[styles.time, { color: theme.colors.textSecondary }]}>
+                      · {formatTime(post.createdAt)}
+                    </Text>
                   </View>
                   {(() => {
                     const value = Math.floor(post.user.netWorth);
@@ -375,25 +403,12 @@ const closeReplySheet = () => {
                 onPress={() => handleLike(post.id)}
               >
                 <Ionicons
-                  name={post.likedBy.includes(user?.id || '') ? 'trending-up' : 'trending-up-outline'}
-                  size={20}
-                  color={post.likedBy.includes(user?.id || '') ? '#00ba7c' : theme.colors.textSecondary}
+                  name={post.likedBy.includes(user?.id || '') ? 'heart' : 'heart-outline'}
+                  size={22}
+                  color={post.likedBy.includes(user?.id || '') ? '#e0245e' : theme.colors.textSecondary}
                 />
-                <Text style={[styles.actionText, { color: theme.colors.textSecondary }, post.likedBy.includes(user?.id || '') && { color: '#00ba7c' }]}>
+                <Text style={[styles.actionText, { color: theme.colors.textSecondary }, post.likedBy.includes(user?.id || '') && { color: '#e0245e' }]}>
                   {post.likes}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.actionButton}
-                onPress={() => handleDownvote(post.id)}
-              >
-                <Ionicons
-                  name={post.downvotedBy?.includes(user?.id || '') ? 'trending-down' : 'trending-down-outline'}
-                  size={20}
-                  color={post.downvotedBy?.includes(user?.id || '') ? theme.colors.error : theme.colors.textSecondary}
-                />
-                <Text style={[styles.actionText, { color: theme.colors.textSecondary }, post.downvotedBy?.includes(user?.id || '') && { color: theme.colors.error }]}>
-                  {post.downvotes}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -405,7 +420,12 @@ const closeReplySheet = () => {
                   {replies.length}
                 </Text>
               </TouchableOpacity>
-
+              <TouchableOpacity
+                 style={[styles.actionButton, { marginLeft: 'auto' }]}
+                 onPress={handleRepost}
+              >
+                 <Ionicons name="share-social-outline" size={20} color={theme.colors.textSecondary} />
+              </TouchableOpacity>
             </View>
 
             {/* Net Worth Analytics */}
@@ -515,7 +535,7 @@ const styles = StyleSheet.create({
   },
   contentWrapper: {
     flex: 1,
-    paddingTop: TOP_INSET,
+    paddingTop: TOP_INSET + 50,
   },
   scrollView: {
     flex: 1,
@@ -737,6 +757,36 @@ const styles = StyleSheet.create({
   sheetTitle: {
     fontSize: 16,
     fontWeight: '600',
+  },
+  headerContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 100,
+    borderBottomWidth: 1,
+    justifyContent: 'center',
+  },
+  headerContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    height: 50,
+    paddingHorizontal: 16,
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    textAlign: 'center',
+  },
+  headerButtonLeft: {
+    width: 40,
+    alignItems: 'flex-start',
+  },
+  headerButtonRight: {
+    width: 40,
+    alignItems: 'flex-end',
   },
 });
 

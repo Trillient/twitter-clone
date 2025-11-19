@@ -17,6 +17,7 @@ import { apiClient } from '../utils/api';
 import PostCard from '../components/PostCard';
 import TopOverlay from '../components/TopOverlay';
 import { TOP_INSET } from '../constants/layout';
+import Avatar from '../components/Avatar';
 
 type TabType = 'posts' | 'likes' | 'replies';
 
@@ -233,6 +234,9 @@ export default function UserProfileScreen() {
       {/* Compact Profile Header */}
       <View style={[styles.profileHeader, { borderBottomColor: theme.colors.border }]}>
         <View style={styles.profileTop}>
+          <View style={styles.avatarWrapper}>
+            <Avatar user={user} size={40} />
+          </View>
           <View style={styles.profileInfo}>
             <Text style={[styles.displayName, { color: theme.colors.text }]}>
               {user.displayName}
@@ -355,8 +359,11 @@ const styles = StyleSheet.create({
   },
   profileTop: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     marginBottom: 12,
+  },
+  avatarWrapper: {
+    marginRight: 16,
   },
   profileInfo: {
     flex: 1,

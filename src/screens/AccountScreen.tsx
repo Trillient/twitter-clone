@@ -494,55 +494,67 @@ export default function AccountScreen() {
         <View style={styles.authInner}>
           <View style={styles.loginContainer}>
             <View style={styles.logoContainer}>
-              <Text style={[styles.logoText, { color: '#00ba7c' }]}>$$$</Text>
+              <View style={[styles.logoCircle, { borderColor: '#00ba7c' }]}>
+                <Text style={[styles.logoText, { color: '#00ba7c' }]}>$</Text>
+              </View>
             </View>
             <Text style={[styles.welcomeText, { color: theme.colors.text }]}>
-              {isLoginMode ? 'Welcome back' : 'Create your account'}
+              {isLoginMode ? 'Welcome back' : 'Join Stackd'}
+            </Text>
+            <Text style={[styles.subtitleText, { color: theme.colors.textSecondary }]}>
+              {isLoginMode ? 'Sign in to continue building your net worth.' : 'The social network for building wealth.'}
             </Text>
 
             {/* Login/Signup Form */}
             <View style={styles.formContainer}>
               {!isLoginMode && (
+                <View style={styles.inputWrapper}>
+                  <TextInput
+                    style={[styles.input, {
+                      borderColor: theme.colors.border,
+                      backgroundColor: theme.colors.surface,
+                      color: theme.colors.text,
+                    }]}
+                    placeholder="Display Name"
+                    value={displayName}
+                    onChangeText={setDisplayName}
+                    placeholderTextColor={theme.colors.textSecondary}
+                  />
+                </View>
+              )}
+              <View style={styles.inputWrapper}>
                 <TextInput
                   style={[styles.input, {
-                    borderColor: theme.colors.inputBorder,
-                    backgroundColor: theme.colors.inputBackground,
+                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.surface,
                     color: theme.colors.text,
                   }]}
-                  placeholder="Display Name (optional)"
-                  value={displayName}
-                  onChangeText={setDisplayName}
-                  placeholderTextColor={theme.colors.placeholder}
+                  placeholder="Username"
+                  value={username}
+                  onChangeText={setUsername}
+                  placeholderTextColor={theme.colors.textSecondary}
+                  autoCapitalize="none"
+                  autoCorrect={false}
                 />
-              )}
-              <TextInput
-                style={[styles.input, {
-                  borderColor: theme.colors.inputBorder,
-                  backgroundColor: theme.colors.inputBackground,
-                  color: theme.colors.text,
-                }]}
-                placeholder="Username"
-                value={username}
-                onChangeText={setUsername}
-                placeholderTextColor={theme.colors.placeholder}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <TextInput
-                style={[styles.input, {
-                  borderColor: theme.colors.inputBorder,
-                  backgroundColor: theme.colors.inputBackground,
-                  color: theme.colors.text,
-                }]}
-                placeholder="Password"
-                value={password}
-                onChangeText={setPassword}
-                placeholderTextColor={theme.colors.placeholder}
-                secureTextEntry
-                autoCapitalize="none"
-              />
+              </View>
+              <View style={styles.inputWrapper}>
+                <TextInput
+                  style={[styles.input, {
+                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.surface,
+                    color: theme.colors.text,
+                  }]}
+                  placeholder="Password"
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholderTextColor={theme.colors.textSecondary}
+                  secureTextEntry
+                  autoCapitalize="none"
+                />
+              </View>
+
               <TouchableOpacity
-                style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
+                style={[styles.primaryButton, { backgroundColor: '#00ba7c' }]}
                 onPress={isLoginMode ? handleLogin : handleSignup}
                 disabled={authenticating || !username.trim() || !password.trim()}
               >
@@ -550,7 +562,7 @@ export default function AccountScreen() {
                   <ActivityIndicator color="#fff" />
                 ) : (
                   <Text style={styles.primaryButtonText}>
-                    {isLoginMode ? 'Login' : 'Sign Up'}
+                    {isLoginMode ? 'Sign In' : 'Create Account'}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -560,7 +572,10 @@ export default function AccountScreen() {
                 style={styles.switchModeButton}
               >
                 <Text style={[styles.switchModeText, { color: theme.colors.textSecondary }]}>
-                  {isLoginMode ? "Don't have an account? Sign up" : 'Already have an account? Login'}
+                  {isLoginMode ? "New to Stackd? " : 'Already have an account? '}
+                  <Text style={{ color: '#00ba7c', fontWeight: '600' }}>
+                    {isLoginMode ? 'Sign up' : 'Sign in'}
+                  </Text>
                 </Text>
               </TouchableOpacity>
             </View>

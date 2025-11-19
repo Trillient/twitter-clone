@@ -20,6 +20,7 @@ import { useUnreadCount } from '../contexts/UnreadCountContext';
 import { apiClient } from '../utils/api';
 import TopOverlay from '../components/TopOverlay';
 import { TOP_INSET } from '../constants/layout';
+import Avatar from '../components/Avatar';
 
 export default function ChatScreen() {
   const { theme } = useTheme();
@@ -239,44 +240,47 @@ export default function ChatScreen() {
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: theme.colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0} // Adjusted offset since we have a custom header now
     >
-      {/* <TopOverlay height={TOP_INSET} /> */}
-      {/* User Profile Header */}
-      {/* This is now handled by the navigation header */}
-      {/* {otherUser && (
-        <View style={[styles.profileHeader, { borderBottomColor: theme.colors.border }]}>
-          {otherUser.avatar ? (
-            <Image source={{ uri: otherUser.avatar }} style={styles.profileAvatar} />
-          ) : (
-            <View style={[styles.profileAvatar, { backgroundColor: '#888' }]}>
-              <Ionicons name="person" size={24} color="#fff" />
-            </View>
-          )}
-          <View style={styles.profileInfo}>
-            <View style={styles.profileHeaderRow}>
-              <Text style={[styles.profileName, { color: theme.colors.text }]}>
-                {otherUser.displayName}
-              </Text>
-              {otherUser.cryptoVerified && (
-                <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
-                  <Text style={styles.verifiedText}>₿</Text>
-                </View>
-              )}
-            </View>
-            <Text style={[styles.profileUsername, { color: theme.colors.textSecondary }]}>
-              @{otherUser.username}
-            </Text>
+      <TopOverlay height={TOP_INSET} />
+
+      {/* Custom Chat Header */}
+      <View style={[styles.header, { height: TOP_INSET + 50, paddingTop: TOP_INSET, borderBottomColor: theme.colors.border }]}>
+        <View style={styles.headerContent}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={styles.headerButtonLeft}
+          >
+            <Ionicons name="chevron-back" size={24} color={theme.colors.text} />
+          </TouchableOpacity>
+
+          <View style={styles.headerTitleContainer}>
+             {otherUser ? (
+                <>
+                  <Text style={[styles.headerTitleText, { color: theme.colors.text }]}>
+                    {otherUser.displayName || otherUser.username}
+                  </Text>
+                  {otherUser.cryptoVerified && (
+                    <Text style={{ fontSize: 10, color: '#00ba7c', fontWeight: 'bold' }}>VERIFIED</Text>
+                  )}
+                </>
+             ) : (
+               <Text style={[styles.headerTitleText, { color: theme.colors.text }]}>Chat</Text>
+             )}
           </View>
+
+          {/* Right Spacer */}
+          <View style={styles.headerButtonRight} />
         </View>
-      )} */}
+      </View>
+
       <FlatList
         ref={flatListRef}
         data={messages}
         keyExtractor={(item) => item.id}
         contentContainerStyle={[
           styles.messagesList,
-          { paddingTop: TOP_INSET + 60, paddingBottom: 160 }, // Added 60 for header height
+          { paddingTop: TOP_INSET + 60, paddingBottom: 20 },
           messages.length === 0 && styles.emptyMessagesList
         ]}
         ListEmptyComponent={
@@ -290,39 +294,48 @@ export default function ChatScreen() {
           const isSent = item.senderId === user?.id;
           return (
             <TouchableOpacity
-              style={[styles.messageContainer, isSent ? styles.sentMessage : styles.receivedMessage]}
+              style={[
+                styles.messageContainer,
+                isSent ? styles.sentMessage : styles.receivedMessage
+              ]}
               onLongPress={() => handleReaction(item.id)}
-              activeOpacity={0.7}
+              activeOpacity={0.8}
             >
-              <View style={[
-                styles.messageBubble,
-                { backgroundColor: isSent ? theme.colors.primary : theme.colors.surface }
-              ]}>
-                {item.content && (
-                  <Text style={[styles.messageText, { color: isSent ? '#fff' : theme.colors.text }]}>
-                    {item.content}
-                  </Text>
-                )}
+              <View style={styles.avatarContainer}>
+                {!isSent && <Avatar user={otherUser} size={16} style={{ marginRight: 8 }} />}
                 <View style={[
-                  styles.messageTimeContainer,
-                  isSent ? styles.messageTimeRight : styles.messageTimeLeft
+                  styles.messageBubble,
+                  {
+                    backgroundColor: isSent ? theme.colors.primary : theme.colors.surface,
+                    borderBottomRightRadius: isSent ? 4 : 20,
+                    borderBottomLeftRadius: isSent ? 20 : 4,
+                  }
                 ]}>
-                  {item.reactions && item.reactions.length > 0 && (
-                    <View style={styles.reactionsContainer}>
-                      {item.reactions.map((reaction: string, index: number) => (
-                        <Text key={index} style={styles.reactionEmoji}>{reaction}</Text>
-                      ))}
-                    </View>
+                  {item.content && (
+                    <Text style={[styles.messageText, { color: isSent ? '#fff' : theme.colors.text }]}>
+                      {item.content}
+                    </Text>
                   )}
-                  <Text style={[
-                    styles.messageTime,
-                    {
-                      color: isSent ? '#fff' : theme.colors.textSecondary,
-                      opacity: 0.7,
-                    }
+                  <View style={[
+                    styles.messageTimeContainer,
+                    isSent ? styles.messageTimeRight : styles.messageTimeLeft
                   ]}>
-                    {formatTime(item.createdAt)}
-                  </Text>
+                    {item.reactions && item.reactions.length > 0 && (
+                      <View style={[styles.reactionsContainer, { backgroundColor: isSent ? 'rgba(0,0,0,0.1)' : 'rgba(0,0,0,0.05)' }]}>
+                        {item.reactions.map((reaction: string, index: number) => (
+                          <Text key={index} style={styles.reactionEmoji}>{reaction}</Text>
+                        ))}
+                      </View>
+                    )}
+                    <Text style={[
+                      styles.messageTime,
+                      {
+                        color: isSent ? 'rgba(255,255,255,0.7)' : theme.colors.textSecondary,
+                      }
+                    ]}>
+                      {formatTime(item.createdAt)}
+                    </Text>
+                  </View>
                 </View>
               </View>
             </TouchableOpacity>
@@ -369,6 +382,37 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  header: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 100,
+    borderBottomWidth: 1,
+    justifyContent: 'center',
+  },
+  headerContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    height: 50,
+    paddingHorizontal: 16,
+  },
+  headerButtonLeft: {
+    width: 40,
+    alignItems: 'flex-start',
+  },
+  headerButtonRight: {
+    width: 40,
+    alignItems: 'flex-end',
+  },
+  headerTitleContainer: {
+    alignItems: 'center',
+  },
+  headerTitleText: {
+    fontSize: 17,
+    fontWeight: '600',
+  },
   messagesList: {
     padding: 16,
     flexGrow: 1,
@@ -390,6 +434,10 @@ const styles = StyleSheet.create({
   messageContainer: {
     marginBottom: 12,
   },
+  avatarContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+  },
   sentMessage: {
     alignItems: 'flex-end',
   },
@@ -397,19 +445,28 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   messageBubble: {
-    maxWidth: '70%',
-    padding: 12,
-    borderRadius: 16,
-    minWidth: 50,
+    maxWidth: '75%',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    minWidth: 60,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
   },
   messageText: {
     fontSize: 16,
+    lineHeight: 22,
     marginBottom: 4,
   },
   messageTimeContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 4,
+    justifyContent: 'flex-end',
+    marginTop: 2,
+    gap: 6,
   },
   messageTimeLeft: {
     justifyContent: 'flex-start',
@@ -422,18 +479,19 @@ const styles = StyleSheet.create({
   },
   reactionsContainer: {
     flexDirection: 'row',
-    marginRight: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderRadius: 10,
   },
   reactionEmoji: {
-    fontSize: 14,
+    fontSize: 12,
     marginRight: 2,
   },
   inputContainer: {
     paddingHorizontal: 16,
     paddingTop: 12,
-    paddingBottom: Platform.OS === 'ios' ? 32 : 12,
+    paddingBottom: Platform.OS === 'ios' ? 36 : 16,
     borderTopWidth: 1,
-    marginBottom: 80,
   },
   inputRow: {
     flexDirection: 'row',

@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { formatNetWorth, getNetWorthStyle } from '../utils/netWorth';
+import Avatar from './Avatar';
 
 interface PostCardProps {
   post: Post;
@@ -25,10 +26,11 @@ interface PostCardProps {
   onDelete?: (postId: string) => void;
   onUpvote?: (postId: string) => void;
   onDownvote?: (postId: string) => void;
+  onReply?: (postId: string) => void;
   isReposted?: boolean;
 }
 
-export default function PostCard({ post, onLike: _onLike, onPress, onUserPress, onRepost, onDelete, onUpvote, onDownvote, isReposted }: PostCardProps) {
+export default function PostCard({ post, onLike: _onLike, onPress, onUserPress, onRepost, onDelete, onUpvote, onDownvote, onReply, isReposted }: PostCardProps) {
   const { theme, isDark } = useTheme();
   const { user } = useAuth();
   const isLiked = user ? post.likedBy.includes(user.id) : false;
@@ -197,18 +199,28 @@ export default function PostCard({ post, onLike: _onLike, onPress, onUserPress, 
       ref={cardRef}
     >
       <View style={styles.header}>
+        <TouchableOpacity onPress={() => onUserPress?.(post.user.id)} style={styles.avatarContainer}>
+          <Avatar user={post.user} size={20} />
+        </TouchableOpacity>
         <View style={styles.userInfo}>
           <View style={styles.nameRowOuter}>
             <View style={styles.nameRowInner}>
-              <TouchableOpacity onPress={() => onUserPress?.(post.user.id)}>
-                <Text style={[styles.username, { color: theme.colors.text, fontWeight: '600', fontSize: 16 }]}>@{(post.user.username && post.user.username.length > 10) ? post.user.username.slice(0,10) : post.user.username}</Text>
+              <TouchableOpacity
+                onPress={() => onUserPress?.(post.user.id)}
+                style={{ flexDirection: 'row', alignItems: 'center' }}
+              >
+                <Text style={[styles.displayName, { color: theme.colors.text }]}>
+                  {post.user.displayName || post.user.username}
+                </Text>
               </TouchableOpacity>
               {post.cryptoVerified && (
                 <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.verified }]}>
                   <Text style={styles.verifiedText}>₿</Text>
                 </View>
               )}
-              <Text style={[styles.time, { color: theme.colors.textSecondary }]}>· {formatTime(post.createdAt)}</Text>
+              <Text style={[styles.time, { color: theme.colors.textSecondary }]}>
+                · {formatTime(post.createdAt)}
+              </Text>
             </View>
             {(() => {
               const badge = getNetWorthBadgeStyles(post.user.netWorth);
@@ -224,6 +236,19 @@ export default function PostCard({ post, onLike: _onLike, onPress, onUserPress, 
       </View>
       {/* Don't show repost header on feed - only highlight the post */}
       <Text style={[styles.content, { color: theme.colors.text }]} numberOfLines={5}>{post.content}</Text>
+
+      {/* Render Image if available */}
+      {post.imageUrl && (
+        <TouchableOpacity onPress={() => onPress?.(post.id)} activeOpacity={0.9}>
+          {/* Use a simple Image component with style */}
+          <Animated.Image
+            source={{ uri: post.imageUrl }}
+            style={styles.postImage}
+            resizeMode="cover"
+          />
+        </TouchableOpacity>
+      )}
+
       <View style={styles.actions}>
         <TouchableOpacity
           style={styles.actionButton}
@@ -231,42 +256,25 @@ export default function PostCard({ post, onLike: _onLike, onPress, onUserPress, 
         >
           <Animated.View style={{ transform: [{ scale: likeScale }] }}>
             <Ionicons
-              name={isLiked ? 'trending-up' : 'trending-up-outline'}
-              size={20}
-              color={isLiked ? '#00ba7c' : theme.colors.textSecondary}
+              name={isLiked ? 'heart' : 'heart-outline'}
+              size={22}
+              color={isLiked ? '#e0245e' : theme.colors.textSecondary}
             />
           </Animated.View>
-          <Text style={[styles.actionText, { color: theme.colors.textSecondary }, isLiked && { color: '#00ba7c' }]}>
+          <Text style={[styles.actionText, { color: theme.colors.textSecondary }, isLiked && { color: '#e0245e' }]}>
             {post.likes}
           </Text>
         </TouchableOpacity>
-        {onDownvote && (
-          <TouchableOpacity
-            style={styles.actionButton}
-            onPress={handleDownvotePress}
-          >
-            <Animated.View style={{ transform: [{ scale: downvoteScale }] }}>
-              <Ionicons
-                name={isDownvoted ? 'trending-down' : 'trending-down-outline'}
-                size={20}
-                color={isDownvoted ? theme.colors.error : theme.colors.textSecondary}
-              />
-            </Animated.View>
-            <Text style={[styles.actionText, { color: theme.colors.textSecondary }, isDownvoted && { color: theme.colors.error }]}>
-              {post.downvotes ?? 0}
-            </Text>
-          </TouchableOpacity>
-        )}
+
         <TouchableOpacity
           style={styles.actionButton}
-          onPress={() => onPress?.(post.id)}
+          onPress={() => onReply ? onReply(post.id) : onPress?.(post.id)}
         >
           <Ionicons name="chatbubble-outline" size={20} color={theme.colors.textSecondary} />
+          <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>
+             {post.replyCount || 0}
+          </Text>
         </TouchableOpacity>
-        <View style={styles.actionButton}>
-          <Ionicons name="eye-outline" size={20} color={theme.colors.textSecondary} />
-          <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>{post.viewCount ?? 0}</Text>
-        </View>
         <TouchableOpacity
           style={styles.shareButton}
           onPress={handleShare}
@@ -298,6 +306,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     alignItems: 'flex-start',
   },
+  avatarContainer: {
+    marginRight: 12,
+  },
   deleteButton: {
     padding: 4,
     marginLeft: 'auto',
@@ -315,10 +326,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 1,
+    flexWrap: 'wrap',
   },
   displayName: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: 'bold',
+    marginRight: 4,
+  },
+  username: {
+    fontSize: 14,
     marginRight: 4,
   },
   verifiedBadge: {
@@ -333,10 +349,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 10,
     fontWeight: 'bold',
-  },
-  username: {
-    fontSize: 14,
-    marginRight: 4,
   },
   time: {
     fontSize: 14,
@@ -391,6 +403,12 @@ const styles = StyleSheet.create({
   repostText: {
     fontSize: 12,
   },
+  postImage: {
+    width: '100%',
+    height: 200,
+    borderRadius: 12,
+    marginTop: 8,
+    marginBottom: 12,
+    backgroundColor: 'rgba(0,0,0,0.05)', // Placeholder color while loading
+  },
 });
-
-
