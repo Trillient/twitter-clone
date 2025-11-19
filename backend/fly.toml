@@ -2,7 +2,7 @@ app = "stackd-backend"
 primary_region = "iad"
 
 [build]
-  dockerfile = "Dockerfile"
+  dockerfile = "Dockerfile.unified"
 
 [env]
   PORT = "3000"
@@ -33,11 +33,32 @@ primary_region = "iad"
     restart_limit = 0
     timeout = "2s"
 
+# MinIO service ports
+[[services]]
+  internal_port = 9000
+  protocol = "tcp"
+  
+  [[services.ports]]
+    port = 9000
+    handlers = ["http"]
+
+[[services]]
+  internal_port = 9001
+  protocol = "tcp"
+  
+  [[services.ports]]
+    port = 9001
+    handlers = ["http"]
+
 [[vm]]
   cpu_kind = "shared"
   cpus = 1
-  memory_mb = 512
+  memory_mb = 2048
+
+# Single shared volume for MySQL and MinIO data
+[[mounts]]
+  source = "shared_data"
+  destination = "/data"
 
 [experimental]
   auto_rollback = true
-
